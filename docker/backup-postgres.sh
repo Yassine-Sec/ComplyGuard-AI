@@ -11,8 +11,9 @@ chmod 700 /backups
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 final="/backups/complyguard-${stamp}.dump.age"
 tmp="${final}.partial"
+dump_tmp=""
 verify_dir=""
-trap 'rm -f "$tmp"; if [ -n "$verify_dir" ]; then rm -rf "$verify_dir"; fi' EXIT HUP INT TERM
+trap 'rm -f "$tmp"; if [ -n "$dump_tmp" ]; then rm -f "$dump_tmp"; fi; if [ -n "$verify_dir" ]; then rm -rf "$verify_dir"; fi' EXIT HUP INT TERM
 
 s3_copy() {
     source_path=$1
@@ -25,7 +26,16 @@ s3_copy() {
     fi
 }
 
-pg_dump --format=custom --no-owner --no-acl --file=- | age --encrypt --recipient "$COMPLYGUARD_BACKUP_AGE_RECIPIENT" > "$tmp"
+dump_tmp=$(mktemp /tmp/complyguard-db-dump.XXXXXX)
+pg_dump --format=custom --no-owner --no-acl > "$dump_tmp"
+if [ ! -s "$dump_tmp" ]; then
+    printf 'pg_dump produced an empty archive; refusing to publish a backup.\n' >&2
+    exit 1
+fi
+pg_restore --list "$dump_tmp" > /dev/null
+age --encrypt --recipient "$COMPLYGUARD_BACKUP_AGE_RECIPIENT" "$dump_tmp" > "$tmp"
+rm -f "$dump_tmp"
+dump_tmp=""
 chmod 600 "$tmp"
 mv "$tmp" "$final"
 archive_name=$(basename "$final")

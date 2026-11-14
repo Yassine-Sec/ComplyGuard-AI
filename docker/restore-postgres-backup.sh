@@ -31,6 +31,10 @@ fi
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 age --decrypt --identity "$COMPLYGUARD_BACKUP_IDENTITY_FILE" "$archive" > "$tmp"
+if [ ! -s "$tmp" ]; then
+    printf 'Decrypted backup is empty; refusing to restore.\n' >&2
+    exit 1
+fi
 pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="$COMPLYGUARD_RESTORE_DATABASE_URL" "$tmp"
 psql "$COMPLYGUARD_RESTORE_DATABASE_URL" --set=ON_ERROR_STOP=1 --file="$finalize_sql"
 
