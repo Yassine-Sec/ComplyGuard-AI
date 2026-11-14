@@ -111,6 +111,20 @@ def verify_workspace(base_url: str, token: str) -> str:
     return report_id
 
 
+def verify_tenant_isolation(base_url: str, email: str, password: str, report_id: str) -> None:
+    local_part, domain = email.split("@", 1)
+    token = sign_in(base_url, f"{local_part}+isolation@{domain}", password)
+    status, _, body = request(base_url, "/api/v1/models", token=token)
+    expect(status == 200 and json.loads(body).get("models") == [], "Migrated second tenant can read another tenant's AI system")
+    status, _, _ = request(
+        base_url,
+        f"/api/v1/reports/{report_id}/printable",
+        token=token,
+        allow_status=(404,),
+    )
+    expect(status == 404, "Migrated second tenant can open another tenant's report")
+
+
 def create_customer_flow(base_url: str, email: str, password: str) -> None:
     status, _, body = request(base_url, "/api/v1/auth/register", method="POST", payload={
         "full_name": "ComplyGuard CI Buyer Journey",
@@ -170,6 +184,7 @@ def main() -> None:
     parser.add_argument("--password", default="correct-horse-battery-2026")
     parser.add_argument("--existing-account", action="store_true", help="sign into the saved customer and verify persisted records")
     parser.add_argument("--api-only", action="store_true", help="skip static page checks when targeting the backend directly")
+    parser.add_argument("--check-isolation", action="store_true", help="check the migrated second tenant cannot read the primary tenant")
     args = parser.parse_args()
 
     wait_for_health(args.base_url)
@@ -177,7 +192,9 @@ def main() -> None:
         inspect_public_pages(args.base_url)
     if args.existing_account:
         token = sign_in(args.base_url, args.email, args.password)
-        verify_workspace(args.base_url, token)
+        report_id = verify_workspace(args.base_url, token)
+        if args.check_isolation:
+            verify_tenant_isolation(args.base_url, args.email, args.password, report_id)
     else:
         create_customer_flow(args.base_url, args.email, args.password)
     print(f"Customer workflow passed at {args.base_url}")

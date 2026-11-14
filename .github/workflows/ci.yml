@@ -53,7 +53,7 @@ jobs:
         run: python -m app.db.migrate_postgres
       - name: Run backend, security, SQLite and PostgreSQL RLS tests
         run: python scripts/verify.py
-      - name: Run Compose, customer, S3, and restore acceptance smoke
+      - name: Run Compose, migration, customer, backup, and restore acceptance smoke
         run: |
           set -euo pipefail
           umask 077
@@ -63,6 +63,15 @@ jobs:
             docker compose --project-name complyguard-ci --env-file .env \
               -f docker/docker-compose.yml -f docker/docker-compose.ci.yml "$@"
           }
+          integration_diagnostics() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              compose ps || true
+              compose logs --no-color backup postgres database-migration || true
+            fi
+            return "$status"
+          }
+          trap integration_diagnostics EXIT
 
           cat > .env <<'EOF'
           ENVIRONMENT=development
@@ -114,6 +123,10 @@ jobs:
           sed -i '/^COMPLYGUARD_BACKUP_AGE_RECIPIENT=/d' .env
           printf 'COMPLYGUARD_BACKUP_AGE_RECIPIENT=%s\n' "$recipient" >> .env
 
+          source_sqlite="$RUNNER_TEMP/complyguard-migration-source.sqlite3"
+          python scripts/create_migration_fixture.py --database "$source_sqlite"
+          source_fingerprint=$(sha256sum "$source_sqlite" | awk '{print $1}')
+
           compose up -d postgres
           for attempt in $(seq 1 40); do
             if compose exec -T postgres pg_isready -U postgres -d complyguard >/dev/null 2>&1; then break; fi
@@ -123,10 +136,29 @@ jobs:
           compose run --rm --no-deps --entrypoint aws backup \
             --endpoint-url http://host.docker.internal:5000 s3 mb s3://complyguard-ci
 
+          rollback_url=postgresql://postgres:ci_admin_password_2026@postgres:5432/complyguard_rollback
+          compose exec -T postgres createdb -U postgres complyguard_rollback
+          compose run --rm --no-deps \
+            -e COMPLYGUARD_DATABASE_MIGRATION_URL="$rollback_url" database-migration
+          compose run --rm --no-deps \
+            --volume "$source_sqlite:/tmp/complyguard-source.sqlite3:ro" \
+            -e COMPLYGUARD_DATABASE_MIGRATION_URL="$rollback_url" \
+            database-migration python3 -m app.db.migrate_sqlite_to_postgres \
+            --source /tmp/complyguard-source.sqlite3 --target "$rollback_url"
+          compose exec -T postgres dropdb -U postgres complyguard_rollback
+          test "$(sha256sum "$source_sqlite" | awk '{print $1}')" = "$source_fingerprint"
+
+          compose run --rm --no-deps database-migration
+          compose run --rm --no-deps \
+            --volume "$source_sqlite:/tmp/complyguard-source.sqlite3:ro" \
+            database-migration python3 -m app.db.migrate_sqlite_to_postgres \
+            --source /tmp/complyguard-source.sqlite3 \
+            --target postgresql://postgres:ci_admin_password_2026@postgres:5432/complyguard
+
           compose up -d backend frontend
-          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000 --existing-account --check-isolation
           compose restart backend
-          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000 --existing-account
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000 --existing-account --check-isolation
 
           compose run --rm --no-deps --entrypoint /usr/local/bin/backup-postgres backup
           compose run --rm --no-deps --entrypoint aws backup \
@@ -153,6 +185,22 @@ jobs:
           compose run -d --no-deps --name complyguard-restore-api -p 8001:8000 \
             -e COMPLYGUARD_DATABASE_URL=postgresql://complyguard_app:ci_app_password_2026@postgres:5432/complyguard_restore backend
           python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:8001 --existing-account --api-only
+
+          archives_before=$(compose run --rm --no-deps --entrypoint /bin/sh backup -c \
+            'find /backups -maxdepth 1 -type f -name "complyguard-*.dump.age" | wc -l' | tr -d '[:space:]')
+          compose up -d backup
+          backup_health="starting"
+          archives_after="$archives_before"
+          for attempt in $(seq 1 40); do
+            backup_health=$(docker inspect --format='{{.State.Health.Status}}' complyguard-postgres-backup)
+            archives_after=$(compose exec -T backup /bin/sh -c \
+              'find /backups -maxdepth 1 -type f -name "complyguard-*.dump.age" | wc -l' | tr -d '[:space:]')
+            if [ "$backup_health" = "healthy" ] && [ "$archives_after" -gt "$archives_before" ]; then break; fi
+            sleep 3
+          done
+          test "$backup_health" = "healthy"
+          test "$archives_after" -gt "$archives_before"
+          compose logs --no-color backup | grep -q "Encrypted PostgreSQL backup created and remote digest verified:"
 
       - name: Stop Compose integration fixture
         if: always()
