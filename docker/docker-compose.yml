@@ -115,20 +115,20 @@ services:
       database-migration:
         condition: service_completed_successfully
     environment:
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGDATABASE: ${POSTGRES_DB:-complyguard}
-      PGUSER: complyguard_backup
-      PGPASSWORD: ${COMPLYGUARD_DB_BACKUP_PASSWORD:?Set a separate read-only backup-role password in .env}
-      COMPLYGUARD_BACKUP_AGE_RECIPIENT: ${COMPLYGUARD_BACKUP_AGE_RECIPIENT:?Set an age public recipient in .env}
-      COMPLYGUARD_BACKUP_S3_URI: ${COMPLYGUARD_BACKUP_S3_URI:?Set a private off-host S3 bucket URI in .env}
-      COMPLYGUARD_BACKUP_RETENTION_DAYS: ${COMPLYGUARD_BACKUP_RETENTION_DAYS:-30}
-      COMPLYGUARD_BACKUP_INTERVAL_SECONDS: ${COMPLYGUARD_BACKUP_INTERVAL_SECONDS:-86400}
-      AWS_REGION: ${AWS_REGION:?Set the off-host backup region in .env}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-      AWS_ENDPOINT_URL_S3: ${AWS_ENDPOINT_URL_S3:-}
+      - PGHOST=postgres
+      - PGPORT=5432
+      - PGDATABASE=${POSTGRES_DB:-complyguard}
+      - PGUSER=complyguard_backup
+      - PGPASSWORD=${COMPLYGUARD_DB_BACKUP_PASSWORD:?Set a separate read-only backup-role password in .env}
+      - COMPLYGUARD_BACKUP_AGE_RECIPIENT=${COMPLYGUARD_BACKUP_AGE_RECIPIENT:?Set an age public recipient in .env}
+      - COMPLYGUARD_BACKUP_S3_URI=${COMPLYGUARD_BACKUP_S3_URI:?Set a private off-host S3 bucket URI in .env}
+      - COMPLYGUARD_BACKUP_RETENTION_DAYS=${COMPLYGUARD_BACKUP_RETENTION_DAYS:-30}
+      - COMPLYGUARD_BACKUP_INTERVAL_SECONDS=${COMPLYGUARD_BACKUP_INTERVAL_SECONDS:-86400}
+      - AWS_REGION=${AWS_REGION:?Set the off-host backup region in .env}
+      - AWS_ACCESS_KEY_ID
+      - AWS_SECRET_ACCESS_KEY
+      - AWS_SESSION_TOKEN
+      - AWS_ENDPOINT_URL_S3
     volumes:
       - backend-backups:/backups
     healthcheck:

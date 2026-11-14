@@ -4,6 +4,7 @@ import sys
 import unittest
 import uuid
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,12 +76,34 @@ class PostgresRLSTests(unittest.TestCase):
 
     def test_tenant_context_is_required_and_cannot_leak_through_pool(self):
         store = self.store
+        # This test class deliberately has a one-connection pool to force reuse.
+        with store._pool.connection() as connection:
+            connection.execute("SELECT set_config('app.current_tenant_id', %s, true)", (self.tenant_a.id,))
+        with store._pool.connection() as connection:
+            context = connection.execute("SELECT current_setting('app.current_tenant_id', true) AS tenant_id").fetchone()["tenant_id"]
+            self.assertIn(context, (None, ""))
         with store._connect() as db:
             self.assertIsNone(db.execute("SELECT id FROM ai_models WHERE id=?", (self.model_a.id,)).fetchone())
         self.assertIsNone(store.model_for_tenant(self.tenant_b.id, self.model_a.id))
         self.assertIsNotNone(store.model_for_tenant(self.tenant_a.id, self.model_a.id))
         with store._connect() as db:
             self.assertIsNone(db.execute("SELECT id FROM ai_models WHERE id=?", (self.model_a.id,)).fetchone())
+
+    def test_concurrent_tenant_requests_do_not_cross_read(self):
+        from app.db.postgres_store import PostgresStore
+
+        store = PostgresStore(TEST_DATABASE_URL, min_pool_size=1, max_pool_size=4)
+        try:
+            def check(tenant_id):
+                record = store.model_for_tenant(tenant_id, self.model_a.id)
+                return record is not None
+
+            requested = [self.tenant_a.id, self.tenant_b.id] * 30
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                observed = list(executor.map(check, requested))
+            self.assertEqual(observed, [True, False] * 30)
+        finally:
+            store.close()
 
     def test_cross_tenant_select_and_write_are_denied_by_database(self):
         store = self.store
@@ -130,13 +153,14 @@ class PostgresBackupRoleTests(unittest.TestCase):
         from psycopg import errors
         from psycopg.rows import dict_row
 
-        tenant_id = f"backup-{uuid.uuid4().hex}"
-        with psycopg.connect(TEST_DATABASE_URL) as app:
-            app.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_id,))
-            app.execute(
-                "INSERT INTO tenants(id,name,slug,plan_tier,subscription_status,created_at) VALUES(%s,%s,%s,%s,%s,%s)",
-                (tenant_id, "Backup fixture", tenant_id, "starter", "active", "2026-01-01T00:00:00+00:00"),
-            )
+        tenant_ids = [f"backup-{uuid.uuid4().hex}" for _ in range(2)]
+        for tenant_id in tenant_ids:
+            with psycopg.connect(TEST_DATABASE_URL) as app:
+                app.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_id,))
+                app.execute(
+                    "INSERT INTO tenants(id,name,slug,plan_tier,subscription_status,created_at) VALUES(%s,%s,%s,%s,%s,%s)",
+                    (tenant_id, "Backup fixture", tenant_id, "starter", "active", "2026-01-01T00:00:00+00:00"),
+                )
 
         try:
             with psycopg.connect(TEST_BACKUP_URL, row_factory=dict_row) as backup:
@@ -157,19 +181,23 @@ class PostgresBackupRoleTests(unittest.TestCase):
                     0,
                 )
                 self.assertEqual(
-                    backup.execute("SELECT count(*) AS tenant_count FROM tenants WHERE id=%s", (tenant_id,)).fetchone()["tenant_count"],
-                    1,
+                    backup.execute(
+                        "SELECT count(*) AS tenant_count FROM tenants WHERE id IN (%s,%s)",
+                        tuple(tenant_ids),
+                    ).fetchone()["tenant_count"],
+                    2,
                 )
                 with self.assertRaises(errors.InsufficientPrivilege):
                     backup.execute(
                         "INSERT INTO tenants(id,name,slug,created_at) VALUES(%s,%s,%s,%s)",
-                        (f"write-{tenant_id}", "Denied", f"write-{tenant_id}", "2026-01-01T00:00:00+00:00"),
+                        (f"write-{tenant_ids[0]}", "Denied", f"write-{tenant_ids[0]}", "2026-01-01T00:00:00+00:00"),
                     )
                 backup.rollback()
         finally:
-            with psycopg.connect(TEST_DATABASE_URL) as app:
-                app.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_id,))
-                app.execute("DELETE FROM tenants WHERE id=%s", (tenant_id,))
+            for tenant_id in tenant_ids:
+                with psycopg.connect(TEST_DATABASE_URL) as app:
+                    app.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_id,))
+                    app.execute("DELETE FROM tenants WHERE id=%s", (tenant_id,))
 
 
 @unittest.skipUnless(TEST_ADMIN_URL, "Set COMPLYGUARD_TEST_ADMIN_URL to create an isolated migration-test database")

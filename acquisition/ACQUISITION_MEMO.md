@@ -29,8 +29,8 @@ An ask above USD 30,000 can be used as a negotiation target, but cannot be suppo
 
 ## 3. Verification performed in this workspace
 
-- The current local verifier completed 47 backend tests with 0 failures/errors and 6 PostgreSQL-server-specific skips; Python compilation and three Node JavaScript syntax checks also passed.
-- Temporary PGlite testing passed the four RLS/adapter tests and the backup-role read-only test, plus a 12-table synthetic SQLite-to-PostgreSQL row-count/SHA-256 copy and restore-finalization SQL smoke. This is PostgreSQL-compatible WASM testing, not a native PostgreSQL service.
+- The current local verifier completed 48 backend tests with 0 failures/errors and 7 PostgreSQL-server-specific skips; Python compilation and three Node JavaScript syntax checks also passed.
+- Earlier temporary PGlite testing passed the sequential RLS/adapter tests and the backup-role read-only test, plus a 12-table synthetic SQLite-to-PostgreSQL row-count/SHA-256 copy and restore-finalization SQL smoke. The latest concurrent pool regression awaits native PostgreSQL CI. PGlite is PostgreSQL-compatible WASM, not a native PostgreSQL service.
 - A separate earlier SQLite/Nginx test run exercised 23 browser/API smoke checks and 80 route/view layout checks at 320–1440 pixels, plus four local SQLite backup integrity checks. That evidence applies to the earlier SQLite container configuration only; it does not validate the current PostgreSQL Compose path.
 - No current Docker build, native PostgreSQL test, production backup/restore, public route, live email, or payment transaction was performed in this workspace. Docker, `psql`, and a native PostgreSQL server are not available here.
 - The new S3-compatible off-host upload, checksum verification, and backup-health indicator are implemented but have no deployment credentials/bucket configuration here; no restore rehearsal was completed. Independent security review, legal review, and customer evidence also remain outstanding.

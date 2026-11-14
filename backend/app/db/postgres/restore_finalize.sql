@@ -30,6 +30,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON schema_meta TO complyguard_app;
 GRANT USAGE, SELECT ON SEQUENCE audit_logs_sequence_seq TO complyguard_app;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO complyguard_backup;
 GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO complyguard_backup;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO complyguard_backup;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON SEQUENCES TO complyguard_backup;
 
 -- Restore with --no-owner makes the trusted restore administrator the initial
 -- function owner. Reassign only the narrow pre-authentication functions.
