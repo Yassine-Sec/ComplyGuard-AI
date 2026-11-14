@@ -50,7 +50,7 @@ def main() -> None:
     if os.environ.get("COMPLYGUARD_VERIFY_DOCKER_CONFIG") == "1":
         if not shutil.which("docker"):
             raise SystemExit("Docker verification was requested but Docker is not installed")
-        run(["docker", "compose", "-f", "docker/docker-compose.yml", "config"])
+        run(["docker", "compose", "--env-file", ".env", "-f", "docker/docker-compose.yml", "config"])
 
 
 if __name__ == "__main__":

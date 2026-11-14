@@ -19,7 +19,7 @@ run:
 	python3 backend/main.py
 
 docker-up:
-	docker compose -f docker/docker-compose.yml up --build -d
+	docker compose --env-file .env -f docker/docker-compose.yml up --build -d
 
 docker-down:
-	docker compose -f docker/docker-compose.yml down
+	docker compose --env-file .env -f docker/docker-compose.yml down

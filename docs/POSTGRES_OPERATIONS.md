@@ -15,8 +15,8 @@ The runtime store refuses startup if it detects a superuser, `BYPASSRLS`, table 
 ## Apply and verify schema
 
 1. Prepare `.env` from `.env.example`. Generate separate high-entropy admin, app, and backup passwords. Percent-encode passwords used in connection URLs. Provision a private S3-compatible bucket and least-privilege upload/read identity for the backup worker. Generate an age key pair using an approved age client; keep the private identity offline and put only the public recipient in `.env`.
-2. Start only PostgreSQL and verify it is healthy: `docker compose -f docker/docker-compose.yml up -d postgres`.
-3. Apply the checksummed SQL migrations with the admin URL: `docker compose -f docker/docker-compose.yml run --rm database-migration`.
+2. Start only PostgreSQL and verify it is healthy: `docker compose --env-file .env -f docker/docker-compose.yml up -d postgres`.
+3. Apply the checksummed SQL migrations with the admin URL: `docker compose --env-file .env -f docker/docker-compose.yml run --rm database-migration`.
 4. Verify the app role is not privileged and the protected tables have both `relrowsecurity` and `relforcerowsecurity` set. A missing or empty `app.current_tenant_id` must return no customer rows; cross-tenant writes must fail.
 5. Run `python -m app.db.migrate_sqlite_to_postgres --source <verified-copy.sqlite3> --target <admin-url>` against a fresh migrated destination. The source opens read-only. The destination is refused if customer/control-plane tables contain rows. One transaction copies all tables, verifies per-table row counts and SHA-256 fingerprints, and advances the audit identity sequence.
 6. Rehearse rollback before cutover by discarding the disposable target and applying migrations/data copy again from the untouched source. No automated PostgreSQL-to-SQLite reverse migration exists.

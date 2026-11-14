@@ -56,4 +56,4 @@ jobs:
           COMPLYGUARD_VERIFY_DOCKER_CONFIG: "1"
         run: |
           cp .env.example .env
-          docker compose -f docker/docker-compose.yml build backend frontend backup
+          docker compose --env-file .env -f docker/docker-compose.yml build backend frontend backup
