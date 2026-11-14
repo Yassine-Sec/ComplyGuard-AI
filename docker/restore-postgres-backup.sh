@@ -14,7 +14,7 @@ if [ ! -f "$archive" ] || [ ! -f "$checksum" ] || [ ! -f "$finalize_sql" ]; then
     printf 'Archive, matching SHA-256 file, or restore finalization SQL is missing.\n' >&2
     exit 1
 fi
-(cd "$archive_dir" && sha256sum --check "${archive_name}.sha256")
+(cd "$archive_dir" && sha256sum -c "${archive_name}.sha256")
 
 target_objects=$(psql "$COMPLYGUARD_RESTORE_DATABASE_URL" --set=ON_ERROR_STOP=1 --tuples-only --no-align --command "SELECT count(*) FROM pg_tables WHERE schemaname='public'")
 if [ "$target_objects" != "0" ]; then
