@@ -56,6 +56,7 @@ jobs:
       - name: Run Compose, customer, S3, and restore acceptance smoke
         run: |
           set -euo pipefail
+          umask 077
           unset COMPLYGUARD_DATABASE_URL COMPLYGUARD_DATABASE_MIGRATION_URL \
             COMPLYGUARD_TEST_DATABASE_URL COMPLYGUARD_TEST_ADMIN_URL COMPLYGUARD_TEST_BACKUP_URL
           compose() {
