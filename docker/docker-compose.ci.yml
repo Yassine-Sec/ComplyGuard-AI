@@ -1,0 +1,6 @@
+# CI-only network route to the Moto S3 test server running on the GitHub runner.
+# Never include this override in a customer deployment.
+services:
+  backup:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

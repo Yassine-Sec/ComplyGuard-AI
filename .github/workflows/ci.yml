@@ -6,7 +6,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:16
@@ -28,11 +30,11 @@ jobs:
       COMPLYGUARD_TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/complyguard_test
       COMPLYGUARD_TEST_BACKUP_URL: postgresql://complyguard_backup:cg_ci_backup@localhost:5432/complyguard_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install optional PostgreSQL driver
@@ -51,9 +53,112 @@ jobs:
         run: python -m app.db.migrate_postgres
       - name: Run backend, security, SQLite and PostgreSQL RLS tests
         run: python scripts/verify.py
-      - name: Validate Compose and build release images
-        env:
-          COMPLYGUARD_VERIFY_DOCKER_CONFIG: "1"
+      - name: Run Compose, customer, S3, and restore acceptance smoke
         run: |
-          cp .env.example .env
-          docker compose --env-file .env -f docker/docker-compose.yml build backend frontend backup
+          set -euo pipefail
+          unset COMPLYGUARD_DATABASE_URL COMPLYGUARD_DATABASE_MIGRATION_URL \
+            COMPLYGUARD_TEST_DATABASE_URL COMPLYGUARD_TEST_ADMIN_URL COMPLYGUARD_TEST_BACKUP_URL
+          compose() {
+            docker compose --project-name complyguard-ci --env-file .env \
+              -f docker/docker-compose.yml -f docker/docker-compose.ci.yml "$@"
+          }
+
+          cat > .env <<'EOF'
+          ENVIRONMENT=development
+          COMPLYGUARD_SECRET_KEY=ci-only-secret-key-never-use-outside-this-disposable-job-0123456789abcdef0123456789abcdef
+          COMPLYGUARD_DB_PATH=/app/data/complyguard.sqlite3
+          POSTGRES_DB=complyguard
+          POSTGRES_ADMIN_USER=postgres
+          POSTGRES_ADMIN_PASSWORD=ci_admin_password_2026
+          COMPLYGUARD_DB_APP_PASSWORD=ci_app_password_2026
+          COMPLYGUARD_DB_BACKUP_PASSWORD=ci_backup_password_2026
+          COMPLYGUARD_DATABASE_URL=postgresql://complyguard_app:ci_app_password_2026@postgres:5432/complyguard
+          COMPLYGUARD_DATABASE_MIGRATION_URL=postgresql://postgres:ci_admin_password_2026@postgres:5432/complyguard
+          COMPLYGUARD_BACKUP_AGE_RECIPIENT=age1ci-placeholder
+          COMPLYGUARD_BACKUP_RETENTION_DAYS=30
+          COMPLYGUARD_BACKUP_INTERVAL_SECONDS=3600
+          COMPLYGUARD_BACKUP_S3_URI=s3://complyguard-ci/backups
+          AWS_REGION=us-east-1
+          AWS_ACCESS_KEY_ID=ci-access-key
+          AWS_SECRET_ACCESS_KEY=ci-secret-key
+          AWS_ENDPOINT_URL_S3=http://host.docker.internal:5000
+          COMPLYGUARD_PUBLIC_URL=http://localhost:3000
+          COMPLYGUARD_ALLOWED_ORIGINS=http://localhost:3000
+          COMPLYGUARD_REQUIRE_EMAIL_VERIFICATION=false
+          EOF
+          export AWS_REGION=us-east-1
+          export AWS_ACCESS_KEY_ID=ci-access-key
+          export AWS_SECRET_ACCESS_KEY=ci-secret-key
+          export AWS_ENDPOINT_URL_S3=http://host.docker.internal:5000
+
+          docker compose --project-name complyguard-ci --env-file .env \
+            -f docker/docker-compose.yml -f docker/docker-compose.ci.yml config --quiet
+          compose build backend frontend backup
+
+          python -m pip install 'moto[server]==5.2.4'
+          S3_IGNORE_SUBDOMAIN_BUCKETNAME=true nohup moto_server -H 0.0.0.0 -p 5000 \
+            > "$RUNNER_TEMP/complyguard-moto.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/complyguard-moto.pid"
+          for attempt in $(seq 1 30); do
+            if curl --connect-timeout 2 -sS http://127.0.0.1:5000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --connect-timeout 2 -sS http://127.0.0.1:5000/ >/dev/null
+
+          compose run --rm --no-deps --entrypoint /bin/sh backup -c \
+            'umask 077; age-keygen -o /tmp/ci-age-identity >/dev/null 2>&1; cat /tmp/ci-age-identity' \
+            > "$RUNNER_TEMP/complyguard-age-identity"
+          recipient=$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/complyguard-age-identity")
+          test -n "$recipient"
+          sed -i '/^COMPLYGUARD_BACKUP_AGE_RECIPIENT=/d' .env
+          printf 'COMPLYGUARD_BACKUP_AGE_RECIPIENT=%s\n' "$recipient" >> .env
+
+          compose up -d postgres
+          for attempt in $(seq 1 40); do
+            if compose exec -T postgres pg_isready -U postgres -d complyguard >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          compose exec -T postgres pg_isready -U postgres -d complyguard
+          compose run --rm --no-deps --entrypoint aws backup \
+            --endpoint-url http://host.docker.internal:5000 s3 mb s3://complyguard-ci
+
+          compose up -d backend frontend
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000
+          compose restart backend
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:3000 --existing-account
+
+          compose run --rm --no-deps --entrypoint /usr/local/bin/backup-postgres backup
+          compose run --rm --no-deps --entrypoint aws backup \
+            --endpoint-url http://host.docker.internal:5000 s3 ls s3://complyguard-ci/backups/
+          compose exec -T postgres createdb -U postgres complyguard_restore
+          compose run --rm --no-deps \
+            --volume "$RUNNER_TEMP/complyguard-age-identity:/run/secrets/age.identity:ro" \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            -e COMPLYGUARD_BACKUP_IDENTITY_FILE=/run/secrets/age.identity \
+            -e COMPLYGUARD_RESTORE_DATABASE_URL=postgresql://postgres:ci_admin_password_2026@postgres:5432/complyguard_restore \
+            -e COMPLYGUARD_RESTORE_APP_URL=postgresql://complyguard_app:ci_app_password_2026@postgres:5432/complyguard_restore \
+            --entrypoint /bin/sh backup -c \
+            'set -eu; archive=$(find /backups -maxdepth 1 -type f -name "complyguard-*.dump.age" | sort | tail -n 1); test -n "$archive"; /workspace/docker/restore-postgres-backup.sh "$archive"'
+
+          tables=(tenants users ai_models assessments reports audit_logs auth_tokens auth_sessions sales_leads billing_events login_attempts schema_meta)
+          for table in "${tables[@]}"; do
+            query="COPY (SELECT row_to_json(t)::text FROM public.\"$table\" AS t ORDER BY 1) TO STDOUT"
+            compose exec -T postgres psql -U postgres -d complyguard -v ON_ERROR_STOP=1 -c "$query" > "$RUNNER_TEMP/source-$table.jsonl"
+            compose exec -T postgres psql -U postgres -d complyguard_restore -v ON_ERROR_STOP=1 -c "$query" > "$RUNNER_TEMP/restore-$table.jsonl"
+            cmp "$RUNNER_TEMP/source-$table.jsonl" "$RUNNER_TEMP/restore-$table.jsonl"
+            sha256sum "$RUNNER_TEMP/source-$table.jsonl" "$RUNNER_TEMP/restore-$table.jsonl"
+          done
+
+          compose run -d --no-deps --name complyguard-restore-api -p 8001:8000 \
+            -e COMPLYGUARD_DATABASE_URL=postgresql://complyguard_app:ci_app_password_2026@postgres:5432/complyguard_restore backend
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:8001 --existing-account
+
+      - name: Stop Compose integration fixture
+        if: always()
+        run: |
+          docker rm -f complyguard-restore-api >/dev/null 2>&1 || true
+          docker compose --project-name complyguard-ci --env-file .env \
+            -f docker/docker-compose.yml -f docker/docker-compose.ci.yml down -v --remove-orphans || true
+          if [ -f "$RUNNER_TEMP/complyguard-moto.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/complyguard-moto.pid")" 2>/dev/null || true
+          fi

@@ -14,6 +14,17 @@ tmp="${final}.partial"
 verify_dir=""
 trap 'rm -f "$tmp"; if [ -n "$verify_dir" ]; then rm -rf "$verify_dir"; fi' EXIT HUP INT TERM
 
+s3_copy() {
+    source_path=$1
+    destination_path=$2
+    shift 2
+    if [ -n "${AWS_ENDPOINT_URL_S3:-}" ]; then
+        aws s3 cp "$source_path" "$destination_path" --endpoint-url "$AWS_ENDPOINT_URL_S3" "$@"
+    else
+        aws s3 cp "$source_path" "$destination_path" "$@"
+    fi
+}
+
 pg_dump --format=custom --no-owner --no-acl --file=- | age --encrypt --recipient "$COMPLYGUARD_BACKUP_AGE_RECIPIENT" > "$tmp"
 chmod 600 "$tmp"
 mv "$tmp" "$final"
@@ -24,12 +35,12 @@ chmod 600 "/backups/${archive_name}.sha256"
 : "${COMPLYGUARD_BACKUP_S3_URI:?Set a private S3-compatible bucket URI before enabling scheduled backups}"
 : "${AWS_REGION:?Set AWS_REGION for the backup destination}"
 remote="${COMPLYGUARD_BACKUP_S3_URI%/}"
-aws s3 cp "$final" "${remote}/${archive_name}" --only-show-errors --sse AES256
-aws s3 cp "${final}.sha256" "${remote}/${archive_name}.sha256" --only-show-errors --sse AES256
+s3_copy "$final" "${remote}/${archive_name}" --only-show-errors --sse AES256
+s3_copy "${final}.sha256" "${remote}/${archive_name}.sha256" --only-show-errors --sse AES256
 
 # Read the remote object back and compare its digest before reporting success.
 verify_dir=$(mktemp -d /tmp/complyguard-backup-check.XXXXXX)
-aws s3 cp "${remote}/${archive_name}" "${verify_dir}/${archive_name}" --only-show-errors
+s3_copy "${remote}/${archive_name}" "${verify_dir}/${archive_name}" --only-show-errors
 local_hash=$(sha256sum "$final" | awk '{print $1}')
 remote_hash=$(sha256sum "${verify_dir}/${archive_name}" | awk '{print $1}')
 if [ "$local_hash" != "$remote_hash" ]; then
