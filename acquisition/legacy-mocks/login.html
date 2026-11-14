@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sign In — ComplyGuard AI</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+    * { box-sizing: border-box; }
+    body { background: #050508; color: #f0f0f8; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
+    .glass { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); backdrop-filter: blur(16px); }
+    .btn-primary { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:13px; background:#00e5a0; color:#050508; font-weight:700; font-size:14px; border-radius:10px; border:none; cursor:pointer; transition:transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out); }
+    .btn-primary:hover { box-shadow:0 0 24px rgba(0,229,160,0.4); transform:translateY(-1px); }
+    .btn-primary:active { transform:scale(0.97); }
+    .btn-google { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:12px; background:rgba(255,255,255,0.05); color:#f0f0f8; font-weight:600; font-size:14px; border:1px solid rgba(255,255,255,0.1); border-radius:10px; cursor:pointer; transition:all 160ms var(--ease-out); }
+    .btn-google:hover { background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.18); transform:translateY(-1px); }
+    .btn-google:active { transform:scale(0.97); }
+    input { width:100%; padding:12px 14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); border-radius:10px; color:#f0f0f8; font-family:'Inter',sans-serif; font-size:14px; transition:border-color 160ms, box-shadow 160ms; outline:none; }
+    input:focus { border-color:rgba(0,229,160,0.5); box-shadow:0 0 0 3px rgba(0,229,160,0.1); }
+    input::placeholder { color:#6b6b80; }
+    @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:translateY(0)} }
+    .fade-up { animation: fadeUp 500ms var(--ease-out) forwards; }
+    .fade-up-2 { animation: fadeUp 500ms var(--ease-out) 80ms both; }
+    .fade-up-3 { animation: fadeUp 500ms var(--ease-out) 160ms both; }
+    .grid-mesh { background-image:linear-gradient(rgba(0,229,160,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,160,0.03) 1px,transparent 1px); background-size:50px 50px; }
+    .error-msg { display:none; color:#f87171; font-size:12px; margin-top:4px; }
+    .error-msg.show { display:block; }
+    .input-wrap { position:relative; }
+    .input-error { border-color: rgba(248,113,113,0.5) !important; }
+  </style>
+</head>
+<body class="min-h-screen grid lg:grid-cols-2">
+
+  <!-- Left: Branding Panel -->
+  <div class="hidden lg:flex flex-col justify-between p-12 grid-mesh relative overflow-hidden" style="background:#07070f;">
+    <div class="absolute inset-0" style="background:radial-gradient(ellipse 60% 60% at 20% 50%, rgba(0,229,160,0.06) 0%, transparent 70%);"></div>
+
+    <!-- Logo -->
+    <a href="index.html" class="relative flex items-center gap-3 no-underline">
+      <div class="w-10 h-10 rounded-xl bg-[#00e5a0] flex items-center justify-center font-black text-[#050508] text-base shadow-lg" style="box-shadow:0 0 20px rgba(0,229,160,0.4);">CG</div>
+      <span class="font-bold text-xl text-white">ComplyGuard <span class="text-[#00e5a0]">AI</span></span>
+    </a>
+
+    <!-- Center Feature Visual -->
+    <div class="relative flex flex-col items-start space-y-6 max-w-sm" style="animation:float 5s ease-in-out infinite;">
+      <!-- Mini dashboard card -->
+      <div class="glass rounded-2xl p-6 w-full" style="box-shadow:0 0 40px rgba(0,229,160,0.1);">
+        <div class="flex items-center justify-between mb-5">
+          <div>
+            <div class="text-xs text-[#6b6b80] font-mono uppercase tracking-widest">Compliance Score</div>
+            <div class="text-3xl font-black text-white mt-1">84.5<span class="text-base text-[#6b6b80] font-normal">/100</span></div>
+          </div>
+          <div class="text-xs font-bold text-[#00e5a0] bg-[#00e5a0]/10 border border-[#00e5a0]/20 px-3 py-1.5 rounded-full">AAA Grade</div>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">EU AI Act</span><span class="text-white font-bold">84.5%</span></div>
+            <div class="h-1.5 bg-white/5 rounded-full"><div class="h-full bg-blue-500 rounded-full" style="width:84.5%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">ISO 42001</span><span class="text-white font-bold">79.4%</span></div>
+            <div class="h-1.5 bg-white/5 rounded-full"><div class="h-full bg-[#00e5a0] rounded-full" style="width:79.4%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">NIST AI RMF</span><span class="text-white font-bold">82.8%</span></div>
+            <div class="h-1.5 bg-white/5 rounded-full"><div class="h-full bg-purple-500 rounded-full" style="width:82.8%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating badge -->
+      <div class="glass rounded-xl px-4 py-3 text-xs" style="animation:float 4s ease-in-out 1.5s infinite;">
+        <div class="text-[#00e5a0] font-bold">✓ SOC 2 Audit Chain: PRISTINE</div>
+        <div class="text-[#6b6b80] font-mono mt-0.5">SHA-256 · 0 mutations</div>
+      </div>
+
+      <p class="text-sm text-[#6b6b80] leading-relaxed">"ComplyGuard AI reduced our EU AI Act audit timeline from 4 months to 11 days. The cryptographic audit trail alone saved us from a €2.1M fine."</p>
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-xs font-bold text-white">ER</div>
+        <div>
+          <div class="text-sm font-semibold text-white">Dr. Elena Rostova</div>
+          <div class="text-xs text-[#6b6b80]">Chief AI Ethics Officer, Novartis</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom regulatory badges -->
+    <div class="relative flex flex-wrap gap-2">
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">EU AI Act 2024</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">ISO/IEC 42001</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">SOC 2 Type II</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">GDPR Art. 22</span>
+    </div>
+  </div>
+
+  <!-- Right: Login Form -->
+  <div class="flex flex-col items-center justify-center min-h-screen p-6 sm:p-12">
+
+    <!-- Mobile logo -->
+    <a href="index.html" class="lg:hidden mb-8 flex items-center gap-3 no-underline">
+      <div class="w-9 h-9 rounded-xl bg-[#00e5a0] flex items-center justify-center font-black text-[#050508] text-sm">CG</div>
+      <span class="font-bold text-lg text-white">ComplyGuard <span class="text-[#00e5a0]">AI</span></span>
+    </a>
+
+    <div class="w-full max-w-sm space-y-6">
+
+      <!-- Header -->
+      <div class="fade-up text-center">
+        <h1 class="text-2xl font-black tracking-tight text-white" style="letter-spacing:-0.03em;">Welcome back</h1>
+        <p class="text-sm text-[#6b6b80] mt-2">Sign in to your compliance dashboard</p>
+      </div>
+
+      <!-- Google SSO -->
+      <div class="fade-up-2">
+        <button class="btn-google" onclick="handleGoogleLogin()">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          Continue with Google
+        </button>
+      </div>
+
+      <!-- Divider -->
+      <div class="fade-up-3 flex items-center gap-4">
+        <div class="flex-1 h-px bg-white/8"></div>
+        <span class="text-xs text-[#4a4a60]">or sign in with email</span>
+        <div class="flex-1 h-px bg-white/8"></div>
+      </div>
+
+      <!-- Form -->
+      <form class="fade-up-3 space-y-4" onsubmit="handleLogin(event)">
+
+        <div class="space-y-1.5">
+          <label class="text-xs font-medium text-[#9898a8]" for="email">Work email</label>
+          <div class="input-wrap">
+            <input type="email" id="email" placeholder="you@company.com" autocomplete="email" required/>
+            <div class="error-msg" id="email-error">Please enter a valid email address.</div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-medium text-[#9898a8]" for="password">Password</label>
+            <a href="forgot-password.html" class="text-xs text-[#00e5a0] hover:underline">Forgot password?</a>
+          </div>
+          <div class="input-wrap relative">
+            <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required style="padding-right:44px;"/>
+            <button type="button" onclick="togglePassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-[#6b6b80] hover:text-white transition-colors p-1">
+              <svg id="eye-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="error-msg" id="password-error">Password must be at least 8 characters.</div>
+          </div>
+        </div>
+
+        <!-- Remember me -->
+        <div class="flex items-center gap-3">
+          <input type="checkbox" id="remember" class="w-4 h-4 rounded accent-emerald-400" style="width:16px;height:16px;"/>
+          <label for="remember" class="text-xs text-[#9898a8] cursor-pointer">Keep me signed in for 30 days</label>
+        </div>
+
+        <!-- Error banner -->
+        <div id="form-error" class="hidden rounded-lg bg-red-500/10 border border-red-500/20 p-3 text-sm text-red-400"></div>
+
+        <!-- Submit -->
+        <button type="submit" class="btn-primary" id="submit-btn">
+          <span id="btn-text">Sign In to Dashboard</span>
+          <svg id="btn-arrow" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg id="btn-spinner" class="hidden animate-spin" width="16" height="16" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2" opacity="0.3"/><path d="M12 2a10 10 0 010 20" stroke="#050508" stroke-width="2.5" stroke-linecap="round"/></svg>
+        </button>
+      </form>
+
+      <!-- Sign up link -->
+      <p class="text-center text-sm text-[#6b6b80]">
+        New to ComplyGuard AI?
+        <a href="register.html" class="text-[#00e5a0] font-semibold hover:underline ml-1">Create free account</a>
+      </p>
+
+      <!-- Security note -->
+      <div class="flex items-center justify-center gap-2 text-xs text-[#4a4a60]">
+        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>TLS 1.3 encrypted · SOC 2 certified · PBKDF2 passwords</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function togglePassword() {
+      const pwd = document.getElementById('password');
+      const icon = document.getElementById('eye-icon');
+      if (pwd.type === 'password') {
+        pwd.type = 'text';
+        icon.innerHTML = '<path d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
+      } else {
+        pwd.type = 'password';
+        icon.innerHTML = '<path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+    }
+
+    function handleGoogleLogin() {
+      // In production: redirect to OAuth flow
+      window.location.href = 'app/dashboard.html';
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const btn = document.getElementById('submit-btn');
+      const btnText = document.getElementById('btn-text');
+      const btnArrow = document.getElementById('btn-arrow');
+      const btnSpinner = document.getElementById('btn-spinner');
+      const formError = document.getElementById('form-error');
+
+      // Reset errors
+      formError.classList.add('hidden');
+      document.getElementById('email-error').classList.remove('show');
+      document.getElementById('password-error').classList.remove('show');
+
+      // Basic validation
+      if (!email.includes('@')) {
+        document.getElementById('email-error').classList.add('show');
+        document.getElementById('email').classList.add('input-error');
+        return;
+      }
+      if (password.length < 6) {
+        document.getElementById('password-error').classList.add('show');
+        document.getElementById('password').classList.add('input-error');
+        return;
+      }
+
+      // Loading state
+      btn.disabled = true;
+      btnText.textContent = 'Signing in...';
+      btnArrow.classList.add('hidden');
+      btnSpinner.classList.remove('hidden');
+
+      // Simulate API call
+      await new Promise(r => setTimeout(r, 1200));
+
+      // Demo: any valid email/password logs in
+      window.location.href = 'app/dashboard.html';
+    }
+  </script>
+</body>
+</html>

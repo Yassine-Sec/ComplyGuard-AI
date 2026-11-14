@@ -1,0 +1,743 @@
+"""ComplyGuard API with password auth, tenant-scoped access, and durable storage."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import smtplib
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, Optional, Tuple
+
+from app.core.security import SecurityManager
+from app.db.store import SQLiteStore
+from app.domain.models import (
+    AIModelRecord, ComplianceReport, DataClassification, DeploymentType,
+    ModelStatus, PlanTier, Tenant, User, UserRole,
+)
+from app.services.assessment_engine import EUAIActEngine
+from app.services.billing_service import BillingService
+from app.services.compliance_mapper import UnifiedComplianceMapper
+from app.services.pii_guardrails import GuardrailsScanner
+from app.services.report_generator import ReportGeneratorService
+
+
+ASSESSMENT_SCREENING_FIELDS = (
+    "art_5_social_scoring", "art_5_subliminal_manipulation", "art_5_vulnerability_exploitation",
+    "art_5_individual_crime_prediction", "art_5_untargeted_facial_scraping",
+    "art_5_workplace_emotion_recognition", "art_5_biometric_categorization_sensitive",
+    "annex_3_4_employment_hr", "annex_3_5_essential_services_credit", "annex_3_1_biometrics",
+    "annex_3_2_critical_infrastructure", "annex_3_3_education_vocational", "annex_3_6_emergency_dispatch",
+    "annex_3_7_law_enforcement", "annex_3_8_migration_border_control", "annex_3_9_administration_of_justice",
+    "interacts_directly_with_humans", "generates_synthetic_content", "transparency_disclosures_active",
+)
+ASSESSMENT_CONTROL_FIELDS = (
+    "ctrl_art_9_risk_management", "ctrl_art_10_data_governance", "ctrl_art_11_tech_documentation",
+    "ctrl_art_12_record_keeping", "ctrl_art_13_transparency_deployers", "ctrl_art_14_human_oversight",
+    "ctrl_art_15_cybersecurity_robustness",
+)
+PUBLIC_ROUTES = {
+    ("GET", "/api/health"), ("GET", "/api/v1/health"),
+    ("POST", "/api/v1/auth/register"), ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/password/forgot"), ("POST", "/api/v1/auth/password/reset"),
+    ("POST", "/api/v1/auth/verify-email"), ("POST", "/api/v1/auth/verification/resend"),
+    ("POST", "/api/v1/leads"), ("GET", "/api/v1/billing/plans"),
+    ("POST", "/api/v1/billing/webhook"),
+}
+PASSWORD_MIN_LENGTH = 12
+SESSION_SECONDS = 3600
+_DUMMY_PASSWORD_HASH = SecurityManager.hash_password("invalid-credential-padding")
+
+
+def _header(headers: Dict[str, Any], name: str, default: str = "") -> str:
+    wanted = name.casefold()
+    for key, value in headers.items():
+        if str(key).casefold() == wanted:
+            return str(value)
+    return default
+
+
+def _json_error(message: str, status: int) -> Tuple[int, Dict[str, Any], str]:
+    return status, {"error": message}, "application/json"
+
+
+def _safe_equal(left: str, right: str) -> bool:
+    return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
+class ComplyGuardAPIRouter:
+    """API dispatcher. Authenticated handlers always resolve tenant from the session."""
+
+    def __init__(self, db_path: Optional[str] = None, seed_demo: bool = False):
+        database_url = os.environ.get("COMPLYGUARD_DATABASE_URL") if db_path is None else None
+        if database_url:
+            from app.db.postgres_store import PostgresStore
+            self.store = PostgresStore(database_url)
+        else:
+            self.store = SQLiteStore(db_path)
+        # Kept only for backwards constructor compatibility; customer instances are never seeded.
+        if seed_demo:
+            self._seed_demo_data()
+
+    def _seed_demo_data(self) -> None:
+        """Test-only fixture seeding. Never enable this on a public deployment."""
+        demo = Tenant(id="tenant-demo-01", name="ComplyGuard Sample", slug=f"sample-{uuid.uuid4().hex[:8]}", plan_tier=PlanTier.STARTER, subscription_status="active")
+        user = User(id="user-demo-01", email=f"demo-{uuid.uuid4().hex[:8]}@example.invalid", full_name="Sample workspace", password_hash=SecurityManager.hash_password(secrets.token_urlsafe(24)), role=UserRole.OWNER, tenant_id=demo.id, is_verified=True)
+        self.store.create_workspace(demo, user)
+
+    @staticmethod
+    def _email_verification_required() -> bool:
+        configured = os.environ.get("COMPLYGUARD_REQUIRE_EMAIL_VERIFICATION")
+        if configured is not None:
+            return configured.lower() in {"1", "true", "yes"}
+        return os.environ.get("ENVIRONMENT", "development").lower() in {"production", "prod"}
+
+    @staticmethod
+    def _smtp_configured() -> bool:
+        return bool(os.environ.get("COMPLYGUARD_SMTP_HOST") and os.environ.get("COMPLYGUARD_FROM_EMAIL"))
+
+    @classmethod
+    def _send_email(cls, recipient: str, subject: str, text: str) -> bool:
+        host = os.environ.get("COMPLYGUARD_SMTP_HOST", "")
+        sender = os.environ.get("COMPLYGUARD_FROM_EMAIL", "")
+        if not host or not sender:
+            return False
+        message = EmailMessage()
+        message["From"] = sender
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(text)
+        port = int(os.environ.get("COMPLYGUARD_SMTP_PORT", "587"))
+        with smtplib.SMTP(host, port, timeout=12) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            username = os.environ.get("COMPLYGUARD_SMTP_USERNAME")
+            password = os.environ.get("COMPLYGUARD_SMTP_PASSWORD")
+            if username:
+                smtp.login(username, password or "")
+            smtp.send_message(message)
+        return True
+
+    @staticmethod
+    def _validate_password(password: Any) -> bool:
+        return isinstance(password, str) and PASSWORD_MIN_LENGTH <= len(password) <= 128 and not password.isspace()
+
+    @staticmethod
+    def _slug(company: str) -> str:
+        base = re.sub(r"[^a-z0-9]+", "-", company.casefold()).strip("-")[:42] or "workspace"
+        return f"{base}-{secrets.token_hex(4)}"
+
+    def _issue_session(self, user: User, tenant: Tenant) -> Dict[str, Any]:
+        now = int(time.time())
+        jti = secrets.token_urlsafe(24)
+        expires = now + SESSION_SECONDS
+        self.store.add_session(jti, user.id, tenant.id, expires)
+        token = SecurityManager.create_jwt({
+            "sub": user.id,
+            "tenant_id": tenant.id,
+            "role": user.role.value,
+            "jti": jti,
+        }, expires_in_seconds=SESSION_SECONDS)
+        return {
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": SESSION_SECONDS,
+            "user": self._public_user(user, tenant),
+        }
+
+    @staticmethod
+    def _public_user(user: User, tenant: Tenant) -> Dict[str, Any]:
+        return {
+            "id": user.id,
+            "email": user.email,
+            "name": user.full_name,
+            "role": user.role.value,
+            "tenant_id": tenant.id,
+            "workspace_name": tenant.name,
+            "plan_tier": tenant.plan_tier.value,
+        }
+
+    def _authenticate(self, headers: Dict[str, Any]) -> Tuple[Optional[Tuple[User, Tenant, Dict[str, Any]]], Optional[Tuple[int, Dict[str, Any], str]]]:
+        authorization = _header(headers, "Authorization")
+        if not authorization.startswith("Bearer "):
+            return None, _json_error("Authentication required.", 401)
+        claims = SecurityManager.decode_jwt(authorization[7:].strip())
+        if not claims:
+            return None, _json_error("Session is invalid or expired. Sign in again.", 401)
+        tenant_claim = claims.get("tenant_id")
+        if not isinstance(tenant_claim, str) or not tenant_claim:
+            return None, _json_error("Session is invalid or expired. Sign in again.", 401)
+        pair = self.store.user_by_id(str(claims.get("sub", "")), tenant_claim)
+        if not pair:
+            return None, _json_error("Session is invalid or expired. Sign in again.", 401)
+        user, tenant = pair
+        jti = str(claims.get("jti", ""))
+        if (claims.get("tenant_id") != tenant.id or claims.get("role") != user.role.value
+                or not jti or not self.store.session_is_active(jti, user.id, tenant.id, time.time())):
+            return None, _json_error("Session is invalid or expired. Sign in again.", 401)
+        return (user, tenant, claims), None
+
+    @staticmethod
+    def _trial_active(tenant: Tenant) -> bool:
+        if tenant.subscription_status == "active":
+            return True
+        if tenant.subscription_status != "trialing" or not tenant.trial_ends_at:
+            return False
+        try:
+            return datetime.fromisoformat(tenant.trial_ends_at).timestamp() > time.time()
+        except ValueError:
+            return False
+
+    def _write_access(self, tenant: Tenant) -> Optional[Tuple[int, Dict[str, Any], str]]:
+        if self._trial_active(tenant):
+            return None
+        return _json_error("The workspace trial has ended. Choose a plan to continue making changes.", 402)
+
+    def _handle_register(self, body: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[int, Dict[str, Any], str]:
+        remote = _header(headers, "X-Real-IP", _header(headers, "X-Forwarded-For", "local").split(",")[0].strip())
+        registration_key = "register:" + hashlib.sha256(remote.encode()).hexdigest()
+        if not self.store.record_login_attempt(registration_key, time.time()):
+            return _json_error("Too many account creation requests. Try again in 15 minutes.", 429)
+        full_name = str(body.get("full_name", "")).strip()
+        company = str(body.get("company_name", "")).strip()
+        email = str(body.get("email", "")).strip().casefold()
+        password = body.get("password", "")
+        if not full_name or len(full_name) > 120 or not company or len(company) > 120:
+            return _json_error("Enter your name and a workspace name (up to 120 characters).", 400)
+        if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            return _json_error("Enter a valid email address.", 400)
+        if not self._validate_password(password):
+            return _json_error(f"Use a password between {PASSWORD_MIN_LENGTH} and 128 characters.", 400)
+        require_verification = self._email_verification_required()
+        if require_verification and not self._smtp_configured():
+            return _json_error("Email verification is required, but SMTP is not configured. Ask the administrator to finish email setup.", 503)
+
+        now = datetime.now(timezone.utc)
+        tenant = Tenant(
+            id=str(uuid.uuid4()), name=company, slug=self._slug(company),
+            plan_tier=PlanTier.STARTER, subscription_status="trialing",
+            trial_ends_at=(now + timedelta(days=14)).isoformat(),
+        )
+        user = User(
+            id=str(uuid.uuid4()), email=email, full_name=full_name,
+            password_hash=SecurityManager.hash_password(password), role=UserRole.OWNER,
+            tenant_id=tenant.id, is_verified=not require_verification,
+        )
+        try:
+            self.store.create_workspace(tenant, user)
+        except Exception as error:
+            if "UNIQUE constraint failed: users.email" in str(error) or "users_email_lower_unique" in str(error):
+                return _json_error("An account with this email already exists. Sign in instead.", 409)
+            raise
+
+        self.store.record_audit_event(
+            tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+            action="WORKSPACE_CREATED", resource_type="TENANT", resource_id=tenant.id,
+            payload_changes={"workspace_name": tenant.name},
+        )
+        if require_verification:
+            try:
+                self._send_verification(user, tenant.id)
+            except Exception:
+                return _json_error("The account was created, but email delivery failed. Ask the administrator to configure SMTP, then resend verification.", 503)
+            return 202, {"verification_required": True, "message": "Check your email for a verification link before signing in."}, "application/json"
+        return 201, self._issue_session(user, tenant), "application/json"
+
+    def _send_verification(self, user: User, tenant_id: str) -> None:
+        token = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        self.store.add_auth_token(digest, user.id, tenant_id, "verify_email", time.time() + 24 * 3600)
+        base = os.environ.get("COMPLYGUARD_PUBLIC_URL", "http://127.0.0.1:3000").rstrip("/")
+        link = f"{base}/workspace/?verify={urllib.parse.quote(token)}"
+        self._send_email(user.email, "Verify your ComplyGuard account", f"Verify your email within 24 hours:\n\n{link}\n")
+
+    def _handle_login(self, body: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[int, Dict[str, Any], str]:
+        email = str(body.get("email", "")).strip().casefold()
+        password = body.get("password", "")
+        if len(email) > 254 or not isinstance(password, str) or len(password) > 128:
+            return _json_error("Email or password is incorrect.", 401)
+        remote = _header(headers, "X-Real-IP", _header(headers, "X-Forwarded-For", "local").split(",")[0].strip())
+        attempt_key = hashlib.sha256(f"{email}|{remote}".encode()).hexdigest()
+        ip_attempt_key = "login-ip:" + hashlib.sha256(remote.encode()).hexdigest()
+        if not self.store.record_login_attempt(ip_attempt_key, time.time(), limit=80):
+            return _json_error("Too many sign-in attempts from this network. Try again later.", 429)
+        if not self.store.record_login_attempt(attempt_key, time.time()):
+            return _json_error("Too many sign-in attempts. Try again in 15 minutes.", 429)
+        pair = self.store.user_by_email(email)
+        password_valid = SecurityManager.verify_password(password, pair[0].password_hash if pair else _DUMMY_PASSWORD_HASH)
+        if not pair or not password_valid:
+            return _json_error("Email or password is incorrect.", 401)
+        user, tenant = pair
+        if not user.is_verified:
+            return _json_error("Verify your email before signing in.", 403)
+        self.store.clear_login_attempts(attempt_key)
+        return 200, self._issue_session(user, tenant), "application/json"
+
+    def _stripe_checkout(self, user: User, tenant: Tenant, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any], str]:
+        tier = str(body.get("plan_tier", "")).lower()
+        period = str(body.get("billing_period", "monthly")).lower()
+        valid_tiers = {item["id"] for item in BillingService.DEFINITIONS}
+        if tier not in valid_tiers or period not in {"monthly", "annual"}:
+            return _json_error("Choose a valid plan and billing period.", 400)
+        price_id = BillingService.price_id(tier, period)
+        secret = os.environ.get("STRIPE_SECRET_KEY", "")
+        if not secret or not price_id:
+            return _json_error("Checkout is not configured yet. Send a sales request and the team can arrange access.", 503)
+        base = os.environ.get("COMPLYGUARD_PUBLIC_URL", "").rstrip("/")
+        if not base or (os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"} and not base.startswith("https://")):
+            return _json_error("Set COMPLYGUARD_PUBLIC_URL to the deployed HTTPS origin before enabling checkout.", 503)
+        form = urllib.parse.urlencode({
+            "mode": "subscription",
+            "line_items[0][price]": price_id,
+            "line_items[0][quantity]": "1",
+            "success_url": f"{base}/workspace/?checkout=success",
+            "cancel_url": f"{base}/workspace/?checkout=cancelled",
+            "client_reference_id": tenant.id,
+            "customer_email": user.email,
+            "metadata[tenant_id]": tenant.id,
+            "metadata[plan_tier]": tier,
+            "subscription_data[metadata][tenant_id]": tenant.id,
+            "subscription_data[metadata][plan_tier]": tier,
+        }).encode()
+        request = urllib.request.Request(
+            "https://api.stripe.com/v1/checkout/sessions", data=form,
+            headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception:
+            return _json_error("The payment provider did not create a checkout session. No charge was made; try again or contact sales.", 502)
+        if not result.get("url"):
+            return _json_error("The payment provider returned an incomplete checkout session.", 502)
+        return 200, {"checkout_url": result["url"], "session_id": result.get("id")}, "application/json"
+
+    def _stripe_portal(self, tenant: Tenant) -> Tuple[int, Dict[str, Any], str]:
+        secret = os.environ.get("STRIPE_SECRET_KEY", "")
+        base = os.environ.get("COMPLYGUARD_PUBLIC_URL", "").rstrip("/")
+        if not secret or not tenant.stripe_customer_id:
+            return _json_error("Billing management is available after a subscription is configured.", 503)
+        if not base or (os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"} and not base.startswith("https://")):
+            return _json_error("Set COMPLYGUARD_PUBLIC_URL to the deployed HTTPS origin before enabling billing management.", 503)
+        form = urllib.parse.urlencode({
+            "customer": tenant.stripe_customer_id,
+            "return_url": f"{base}/workspace/",
+        }).encode()
+        request = urllib.request.Request(
+            "https://api.stripe.com/v1/billing_portal/sessions", data=form,
+            headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception:
+            return _json_error("The billing provider could not open billing management. Try again or contact sales.", 502)
+        if not result.get("url"):
+            return _json_error("The billing provider returned an incomplete portal session.", 502)
+        return 200, {"portal_url": result["url"]}, "application/json"
+
+    @staticmethod
+    def _verify_stripe_signature(raw_body: str, signature_header: str) -> bool:
+        secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+        if not secret or not signature_header:
+            return False
+        parts = {}
+        for piece in signature_header.split(","):
+            if "=" in piece:
+                key, value = piece.split("=", 1)
+                parts.setdefault(key, []).append(value)
+        try:
+            timestamp = int(parts["t"][0])
+        except (KeyError, ValueError, IndexError):
+            return False
+        if abs(time.time() - timestamp) > 300:
+            return False
+        signed = f"{timestamp}.{raw_body}".encode()
+        expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+        return any(_safe_equal(expected, signature) for signature in parts.get("v1", []))
+
+    def _handle_webhook(self, body: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[int, Dict[str, Any], str]:
+        raw_body = _header(headers, "_raw_body")
+        if not raw_body or not self._verify_stripe_signature(raw_body, _header(headers, "Stripe-Signature")):
+            return _json_error("Invalid payment provider signature.", 400)
+        event_id = str(body.get("id", ""))
+        event_type = str(body.get("type", ""))
+        data = (body.get("data") or {}).get("object") or {}
+        if not event_id or not event_type:
+            return _json_error("Malformed payment provider event.", 400)
+        if event_type == "checkout.session.completed":
+            metadata = data.get("metadata") or {}
+            tenant_id = metadata.get("tenant_id") or data.get("client_reference_id")
+            tier = metadata.get("plan_tier")
+            if tenant_id and tier in {item["id"] for item in BillingService.DEFINITIONS}:
+                self.store.update_subscription(
+                    str(tenant_id), status="active", customer_id=data.get("customer"),
+                    subscription_id=data.get("subscription"), plan_tier=str(tier),
+                )
+        elif event_type in {"customer.subscription.updated", "customer.subscription.deleted"}:
+            tenant = self.store.tenant_by_customer(str(data.get("customer", "")))
+            if tenant:
+                metadata = data.get("metadata") or {}
+                tier = metadata.get("plan_tier")
+                self.store.update_subscription(
+                    tenant.id,
+                    status="canceled" if event_type.endswith("deleted") else str(data.get("status", "past_due")),
+                    customer_id=data.get("customer"), subscription_id=data.get("id"),
+                    plan_tier=tier if tier in {item["id"] for item in BillingService.DEFINITIONS} else None,
+                )
+        if not self.store.mark_billing_event(event_id, event_type):
+            return 200, {"received": True, "duplicate": True}, "application/json"
+        return 200, {"received": True}, "application/json"
+
+    def handle_request(self, method: str, path: str, body: Dict[str, Any], headers: Dict[str, Any]) -> Tuple[int, Any, str]:
+        clean_path = urllib.parse.urlparse(path).path
+        method = method.upper()
+        body = body if isinstance(body, dict) else {}
+        if (method, clean_path) in {("GET", "/api/health"), ("GET", "/api/v1/health")}:
+            return 200, {"status": "HEALTHY", "version": "1.1.0", "storage": self.store.storage_backend, "authentication": "required", "audit_integrity": "checked_per_workspace"}, "application/json"
+
+        if (method, clean_path) == ("POST", "/api/v1/auth/register"):
+            try:
+                return self._handle_register(body, headers)
+            except Exception:
+                return _json_error("Account could not be created. Check the details and try again.", 500)
+        if (method, clean_path) == ("POST", "/api/v1/auth/login"):
+            return self._handle_login(body, headers)
+        if (method, clean_path) == ("POST", "/api/v1/auth/verify-email"):
+            token = str(body.get("token", ""))
+            consumed = self.store.consume_auth_token(hashlib.sha256(token.encode()).hexdigest(), "verify_email", time.time()) if token else None
+            if not consumed or not self.store.set_user_verified(*consumed):
+                return _json_error("Verification link is invalid or expired.", 400)
+            return 200, {"verified": True, "message": "Email verified. You can now sign in."}, "application/json"
+        if (method, clean_path) == ("POST", "/api/v1/auth/verification/resend"):
+            pair = self.store.user_by_email(str(body.get("email", "")).strip().casefold())
+            if pair and not pair[0].is_verified and self._smtp_configured():
+                try:
+                    self._send_verification(pair[0], pair[1].id)
+                except Exception:
+                    pass
+            return 202, {"message": "If the account needs verification, a fresh link has been sent."}, "application/json"
+        if (method, clean_path) == ("POST", "/api/v1/auth/password/forgot"):
+            email = str(body.get("email", "")).strip().casefold()
+            pair = self.store.user_by_email(email)
+            if pair and self._smtp_configured():
+                token = secrets.token_urlsafe(32)
+                self.store.add_auth_token(hashlib.sha256(token.encode()).hexdigest(), pair[0].id, pair[1].id, "reset_password", time.time() + 3600)
+                base = os.environ.get("COMPLYGUARD_PUBLIC_URL", "http://127.0.0.1:3000").rstrip("/")
+                try:
+                    self._send_email(email, "Reset your ComplyGuard password", f"Reset your password within one hour:\n\n{base}/workspace/?reset={urllib.parse.quote(token)}\n")
+                except Exception:
+                    pass
+            return 202, {"message": "If the account exists and email is configured, reset instructions will arrive shortly.", "email_delivery_configured": self._smtp_configured()}, "application/json"
+        if (method, clean_path) == ("POST", "/api/v1/auth/password/reset"):
+            token = str(body.get("token", ""))
+            password = body.get("password", "")
+            if not self._validate_password(password):
+                return _json_error(f"Use a password between {PASSWORD_MIN_LENGTH} and 128 characters.", 400)
+            consumed = self.store.consume_auth_token(hashlib.sha256(token.encode()).hexdigest(), "reset_password", time.time()) if token else None
+            if not consumed or not self.store.set_user_password(consumed[0], consumed[1], SecurityManager.hash_password(password)):
+                return _json_error("Password reset link is invalid or expired.", 400)
+            self.store.revoke_user_sessions(*consumed)
+            return 200, {"message": "Password updated. Sign in with your new password."}, "application/json"
+        if (method, clean_path) == ("POST", "/api/v1/leads"):
+            remote = _header(headers, "X-Real-IP", _header(headers, "X-Forwarded-For", "local").split(",")[0].strip())
+            attempt_key = "lead:" + hashlib.sha256(remote.encode()).hexdigest()
+            if not self.store.record_login_attempt(attempt_key, time.time()):
+                return _json_error("Too many requests. Try again later.", 429)
+            if body.get("website"):
+                return 202, {"message": "Request received."}, "application/json"
+            name, email, company = (str(body.get(key, "")).strip() for key in ("name", "email", "company"))
+            interest = str(body.get("interest", "")).strip()[:1500]
+            if not body.get("consent") or not name or len(name) > 120 or not company or len(company) > 120 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                return _json_error("Complete the contact fields and privacy consent.", 400)
+            lead_id = str(uuid.uuid4())
+            self.store.create_lead(lead_id=lead_id, name=name, email=email.casefold(), company=company, interest=interest)
+            recipient = os.environ.get("COMPLYGUARD_SALES_EMAIL", "")
+            notified = False
+            if recipient and self._smtp_configured():
+                try:
+                    notified = self._send_email(recipient, f"ComplyGuard sales request · {company}", f"Name: {name}\nEmail: {email}\nCompany: {company}\nInterest: {interest}\nLead id: {lead_id}")
+                except Exception:
+                    notified = False
+            return 201, {"message": "Your request is saved.", "lead_id": lead_id, "team_notified": notified}, "application/json"
+        if (method, clean_path) == ("GET", "/api/v1/billing/plans"):
+            return 200, {"plans": BillingService.public_catalog(), "trial_days": 14}, "application/json"
+        if (method, clean_path) == ("POST", "/api/v1/billing/webhook"):
+            return self._handle_webhook(body, headers)
+
+        authenticated, auth_error = self._authenticate(headers)
+        if auth_error:
+            return auth_error
+        user, tenant, claims = authenticated
+
+        if clean_path == "/api/v1/auth/me" and method == "GET":
+            return 200, {"user": self._public_user(user, tenant), "subscription": {
+                "status": tenant.subscription_status, "plan_tier": tenant.plan_tier.value,
+                "trial_ends_at": tenant.trial_ends_at,
+            }}, "application/json"
+        if clean_path == "/api/v1/auth/logout" and method == "POST":
+            self.store.revoke_session(str(claims["jti"]), user.id, tenant.id)
+            return 200, {"message": "Signed out."}, "application/json"
+        if clean_path == "/api/v1/billing/status" and method == "GET":
+            return 200, {
+                "status": tenant.subscription_status,
+                "plan_tier": tenant.plan_tier.value,
+                "trial_ends_at": tenant.trial_ends_at,
+                "trial_active": self._trial_active(tenant),
+                "checkout_configured": any(BillingService.checkout_ready(item["id"], period) for item in BillingService.DEFINITIONS for period in ("monthly", "annual")),
+                "billing_portal_available": bool(tenant.stripe_customer_id and os.environ.get("STRIPE_SECRET_KEY")),
+            }, "application/json"
+        if clean_path == "/api/v1/billing/checkout" and method == "POST":
+            return self._stripe_checkout(user, tenant, body)
+        if clean_path == "/api/v1/billing/portal" and method == "POST":
+            return self._stripe_portal(tenant)
+        if clean_path == "/api/v1/sales/leads" and method == "GET":
+            allowlist = {email.strip().casefold() for email in os.environ.get("COMPLYGUARD_ADMIN_EMAILS", "").split(",") if email.strip()}
+            if user.email not in allowlist:
+                return _json_error("Not found.", 404)
+            return 200, {"leads": self.store.sales_leads()}, "application/json"
+        if clean_path == "/api/v1/account/export" and method == "GET":
+            if user.role not in {UserRole.OWNER, UserRole.ADMIN}:
+                return _json_error("Only workspace administrators can export workspace data.", 403)
+            return 200, self.store.export_workspace(tenant.id), "application/json"
+        if clean_path == "/api/v1/account/delete" and method == "POST":
+            if user.role != UserRole.OWNER:
+                return _json_error("Only the workspace owner can close this workspace.", 403)
+            if not _safe_equal(str(body.get("confirmation", "")), tenant.name):
+                return _json_error("Type the exact workspace name to confirm deletion.", 400)
+            if not SecurityManager.verify_password(str(body.get("password", "")), user.password_hash):
+                return _json_error("The password is incorrect.", 401)
+            self.store.delete_workspace(tenant.id)
+            return 200, {"message": "Workspace and its stored records were deleted."}, "application/json"
+
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if user.role == UserRole.AUDITOR_READONLY:
+                return _json_error("This account has read-only access.", 403)
+            write_error = self._write_access(tenant)
+            if write_error and clean_path not in {"/api/v1/auth/password/change", "/api/v1/account/delete"}:
+                return write_error
+
+        if clean_path == "/api/v1/models" and method == "GET":
+            records = self.store.models_for_tenant(tenant.id)
+            return 200, {"models": [self._model_payload(model) for model in records], "total": len(records)}, "application/json"
+        if clean_path == "/api/v1/models" and method == "POST":
+            name = str(body.get("name", "")).strip()
+            purpose = str(body.get("business_purpose", "")).strip()
+            if not name or len(name) > 160 or len(purpose) > 2000:
+                return _json_error("Enter a model name and a purpose (maximum 2,000 characters).", 400)
+            current_count = len(self.store.models_for_tenant(tenant.id))
+            plan = next(item for item in BillingService.DEFINITIONS if item["id"] == tenant.plan_tier.value)
+            if current_count >= plan["max_ai_models"]:
+                return _json_error("This plan has reached its model limit. Choose a higher plan to add another system.", 402)
+            try:
+                model = AIModelRecord(
+                    tenant_id=tenant.id, name=name,
+                    provider=str(body.get("provider", "Unspecified"))[:120],
+                    base_model_version=str(body.get("base_model_version", "Unspecified"))[:120],
+                    business_purpose=purpose,
+                    deployment_type=DeploymentType(body.get("deployment_type", "cloud_api")),
+                    data_classification=DataClassification(body.get("data_classification", "internal")),
+                    status=ModelStatus.IN_ASSESSMENT,
+                    vendor_risk_score=max(0, min(100, int(body.get("vendor_risk_score", 20)))),
+                )
+            except (ValueError, TypeError):
+                return _json_error("Choose valid deployment and data-classification values.", 400)
+            self.store.save_model(model)
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="MODEL_REGISTERED", resource_type="AI_MODEL", resource_id=model.id,
+                payload_changes={"name": model.name, "provider": model.provider, "purpose": model.business_purpose},
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            return 201, {"model_id": model.id, "message": "AI system added to this workspace."}, "application/json"
+
+        if clean_path == "/api/v1/assessments/evaluate" and method == "POST":
+            model_id = str(body.get("model_id", ""))
+            model = self.store.model_for_tenant(tenant.id, model_id)
+            if not model:
+                return _json_error("AI system not found in this workspace.", 404)
+            answers = body.get("answers", {})
+            if not isinstance(answers, dict):
+                return _json_error("Assessment answers must be an object.", 400)
+            missing = [key for key in ASSESSMENT_SCREENING_FIELDS + ASSESSMENT_CONTROL_FIELDS if key not in answers]
+            invalid_screening = [key for key in ASSESSMENT_SCREENING_FIELDS if key in answers and answers[key] not in ("YES", "NO")]
+            invalid_controls = [key for key in ASSESSMENT_CONTROL_FIELDS if key in answers and answers[key] not in ("YES", "NO", "PARTIAL")]
+            if missing or invalid_screening or invalid_controls:
+                return 400, {"error": "Answer every screening question and select a status for every control.", "missing_fields": missing, "invalid_fields": invalid_screening + invalid_controls}, "application/json"
+            result = EUAIActEngine.evaluate(
+                assessment_id=f"assess-{uuid.uuid4()}", tenant_id=tenant.id, model_id=model_id, answers=answers,
+            )
+            model.status = ModelStatus.HIGH_RISK_FLAGGED if result.risk_tier.value == "HIGH_RISK" else ModelStatus.PROHIBITED if result.risk_tier.value == "UNACCEPTABLE" else ModelStatus.IN_ASSESSMENT
+            self.store.save_model(model)
+            report = ReportGeneratorService.generate_dossier(
+                assessment_result=result, model_name=model.name, provider=model.provider, company_name=tenant.name,
+            )
+            response = {
+                "assessment_id": result.assessment_id, "model_id": model_id,
+                "risk_tier": result.risk_tier.value, "compliance_score": result.compliance_score,
+                "eu_annex_iii_category": result.eu_annex_iii_category,
+                "eu_article_5_violation": result.eu_article_5_violation,
+                "human_oversight_required": result.human_oversight_required,
+                "transparency_obligations_met": result.transparency_obligations_met,
+                "required_actions": result.required_actions, "missing_controls": result.missing_controls,
+                "unified_framework_matrix": UnifiedComplianceMapper.get_unified_matrix(result.compliance_score, []),
+                "report": {"id": report.id, "report_number": report.report_number,
+                           "verification_hash": report.verification_hash, "executive_summary": report.executive_summary,
+                           "remediation_roadmap": report.remediation_roadmap, "issued_at": report.issued_at},
+            }
+            self.store.save_assessment(result.assessment_id, tenant.id, model_id, response)
+            self.store.save_report(report)
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="ASSESSMENT_COMPLETED", resource_type="COMPLIANCE_ASSESSMENT", resource_id=result.assessment_id,
+                payload_changes={"risk_tier": result.risk_tier.value, "score": result.compliance_score, "report_number": report.report_number},
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            return 200, response, "application/json"
+
+        if clean_path == "/api/v1/reports" and method == "GET":
+            reports = self.store.reports_for_tenant(tenant.id)
+            return 200, {"reports": [{
+                "id": report.id,
+                "report_number": report.report_number,
+                "assessment_id": report.assessment_id,
+                "model_name": report.model_name,
+                "risk_tier": report.risk_tier.value,
+                "compliance_score": report.compliance_score,
+                "issued_at": report.issued_at,
+            } for report in reports]}, "application/json"
+
+        if clean_path.startswith("/api/v1/reports/") and clean_path.endswith("/printable") and method == "GET":
+            report_id = clean_path.split("/")[4]
+            report = self.store.report_for_tenant(tenant.id, report_id)
+            if not report:
+                return 404, "<h1>Report Not Found</h1>", "text/html"
+            return 200, ReportGeneratorService.render_printable_html(report, tenant.name), "text/html"
+
+        if clean_path == "/api/v1/guardrails/scan" and method == "POST":
+            input_text = body.get("text", "")
+            if not isinstance(input_text, str) or len(input_text) > 50000:
+                return _json_error("Text must be a string no longer than 50,000 characters.", 400)
+            scan_results = GuardrailsScanner.scan_text(input_text)
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="GUARDRAILS_SCAN_EXECUTED", resource_type="GUARDRAILS_SCAN", resource_id=str(uuid.uuid4()),
+                payload_changes={"risk_level": scan_results["risk_level"], "pii_detected_count": scan_results["pii_detected_count"], "adversarial_injection_detected": scan_results["adversarial_injection_detected"]},
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            return 200, scan_results, "application/json"
+
+        if clean_path == "/api/v1/audit/logs" and method == "GET":
+            logs = self.store.audit_logs(tenant.id)
+            valid, error = self.store.verify_audit_chain(tenant.id)
+            return 200, {
+                "logs": [{
+                    "id": item.id, "actor_email": item.actor_email, "action": item.action,
+                    "resource_type": item.resource_type, "resource_id": item.resource_id,
+                    "ip_address": item.ip_address, "previous_hash": item.previous_hash[:16] + "...",
+                    "current_hash": item.current_hash[:16] + "...", "timestamp": item.timestamp,
+                } for item in logs],
+                "chain_integrity_status": "PRISTINE" if valid else "CORRUPTED", "integrity_error": error,
+            }, "application/json"
+
+        return _json_error("Endpoint not found.", 404)
+
+    @staticmethod
+    def _model_payload(model: AIModelRecord) -> Dict[str, Any]:
+        return {
+            "id": model.id, "name": model.name, "provider": model.provider,
+            "version": model.base_model_version, "purpose": model.business_purpose,
+            "deployment": model.deployment_type.value, "classification": model.data_classification.value,
+            "status": model.status.value, "vendor_risk_score": model.vendor_risk_score,
+            "created_at": model.created_at,
+        }
+
+
+api_router = ComplyGuardAPIRouter()
+
+
+class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
+    server_version = "ComplyGuardAPI"
+
+    def _set_headers(self, status: int, content_type: str = "application/json") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type + ("; charset=utf-8" if content_type.startswith("text/") or content_type == "application/json" else ""))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if content_type.startswith("text/html"):
+            csp = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        else:
+            csp = "default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        self.send_header("Content-Security-Policy", csp)
+        self.send_header("Cache-Control", "no-store")
+        origin = self.headers.get("Origin", "")
+        allowed = {item.strip() for item in os.environ.get("COMPLYGUARD_ALLOWED_ORIGINS", "http://127.0.0.1:4174,http://localhost:4174,http://127.0.0.1:4175,http://localhost:4175").split(",") if item.strip()}
+        if origin in allowed:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Stripe-Signature")
+        self.end_headers()
+
+    def do_OPTIONS(self) -> None:
+        self._set_headers(204)
+
+    def do_GET(self) -> None:
+        status, payload, content_type = api_router.handle_request("GET", self.path, {}, dict(self.headers))
+        self._set_headers(status, content_type)
+        self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    def do_POST(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length < 0 or length > 1_000_000:
+            status, payload, content_type = _json_error("Request body is too large.", 413)
+        else:
+            raw = self.rfile.read(length) if length else b"{}"
+            try:
+                payload_data = json.loads(raw.decode("utf-8"))
+                if not isinstance(payload_data, dict):
+                    raise ValueError("Expected a JSON object")
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+                status, payload, content_type = _json_error("Send a valid JSON object.", 400)
+            else:
+                headers = dict(self.headers)
+                headers["_raw_body"] = raw.decode("utf-8")
+                headers["X-Real-IP"] = self.client_address[0]
+                status, payload, content_type = api_router.handle_request("POST", self.path, payload_data, headers)
+        self._set_headers(status, content_type)
+        self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+
+def run_standalone_server(port: int = 8000) -> None:
+    if os.environ.get("ENVIRONMENT", "development").lower() in {"production", "prod"}:
+        secret = os.environ.get("COMPLYGUARD_SECRET_KEY", "")
+        public_url = os.environ.get("COMPLYGUARD_PUBLIC_URL", "")
+        if len(secret) < 64 or secret.lower().startswith(("replace-", "change-me", "your-secret")):
+            raise RuntimeError("Configure COMPLYGUARD_SECRET_KEY as a unique random value of at least 64 characters.")
+        if not public_url.startswith("https://"):
+            raise RuntimeError("Configure COMPLYGUARD_PUBLIC_URL with the public HTTPS origin.")
+    httpd = ThreadingHTTPServer(("", port), ComplyGuardHTTPRequestHandler)
+    print(f"[ComplyGuard AI] API listening on port {port}")
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
+        close_store = getattr(api_router.store, "close", None)
+        if callable(close_store):
+            close_store()

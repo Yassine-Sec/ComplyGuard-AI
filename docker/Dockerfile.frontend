@@ -1,0 +1,19 @@
+# Lightweight, high-performance static server for ComplyGuard Frontend
+FROM nginx:alpine
+
+# Prepare separate public site and workspace roots
+RUN rm -rf /usr/share/nginx/html/* && mkdir -p /usr/share/nginx/html/site /usr/share/nginx/html/workspace /usr/share/nginx/html/docs
+
+# Public marketing page and customer workspace
+COPY website/index.html /usr/share/nginx/html/site/index.html
+COPY website/site.js /usr/share/nginx/html/site/site.js
+COPY website/privacy.html /usr/share/nginx/html/site/privacy.html
+COPY website/terms.html /usr/share/nginx/html/site/terms.html
+COPY frontend/ /usr/share/nginx/html/workspace/
+COPY docs/ /usr/share/nginx/html/docs/
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+
+# Expose HTTP port
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]

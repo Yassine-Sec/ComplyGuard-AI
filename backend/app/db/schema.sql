@@ -1,0 +1,5 @@
+-- This file is retained as a compatibility pointer for older tooling.
+-- PostgreSQL schema authority: postgres/migrations/*.sql
+-- SQLite schema authority: store.py's SCHEMA and _migrate_schema().
+-- The former PostgreSQL conceptual sketch is preserved in schema_legacy_conceptual.sql
+-- and must not be applied to the running product.

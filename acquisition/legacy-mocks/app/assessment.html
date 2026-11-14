@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EU AI Act Assessment Wizard — ComplyGuard AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #050508;
+      --sidebar-bg: #0a0a12;
+      --accent: #00e5a0;
+      --accent-dim: rgba(0,229,160,0.12);
+      --accent-glow: rgba(0,229,160,0.25);
+      --text-primary: #f0f0f8;
+      --text-secondary: #8888aa;
+      --card-bg: rgba(255,255,255,0.03);
+      --card-border: rgba(255,255,255,0.08);
+      --card-hover: rgba(255,255,255,0.055);
+      --high: #ef4444;
+      --high-dim: rgba(239,68,68,0.12);
+      --limited: #f59e0b;
+      --limited-dim: rgba(245,158,11,0.12);
+      --minimal: #00e5a0;
+      --minimal-dim: rgba(0,229,160,0.12);
+      --prohibited: #dc2626;
+      --sidebar-w: 240px;
+      --sidebar-collapsed: 64px;
+      --header-h: 64px;
+      --radius: 8px;
+      --transition: cubic-bezier(0.23, 1, 0.32, 1) 0.28s;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      overflow: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; border: none; outline: none; }
+    svg { display: block; flex-shrink: 0; }
+
+    .app-shell { display: flex; height: 100vh; overflow: hidden; }
+
+    /* SIDEBAR */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-width: var(--sidebar-w);
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      transition: width var(--transition), min-width var(--transition);
+      overflow: hidden;
+      position: relative;
+      z-index: 50;
+    }
+    .sidebar.collapsed { width: var(--sidebar-collapsed); min-width: var(--sidebar-collapsed); }
+    .sidebar-logo {
+      display: flex; align-items: center; gap: 10px;
+      padding: 20px 16px 16px; border-bottom: 1px solid var(--card-border);
+      min-height: 65px; overflow: hidden; white-space: nowrap;
+    }
+    .logo-icon { width: 32px; height: 32px; }
+    .logo-text-wrap { display: flex; align-items: center; gap: 6px; }
+    .collapsed .logo-text-wrap { opacity: 0; pointer-events: none; }
+    .logo-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+    .logo-badge {
+      font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600;
+      background: var(--accent); color: #050508; padding: 1px 5px; border-radius: 4px;
+    }
+    .plan-badge {
+      margin: 10px 12px 4px; padding: 6px 10px;
+      background: var(--accent-dim); border: 1px solid rgba(0,229,160,0.2);
+      border-radius: 6px; display: flex; align-items: center; gap: 7px;
+    }
+    .collapsed .plan-badge { display: none; }
+    .plan-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; }
+    .plan-label { font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 600; color: var(--accent); letter-spacing: 1px; }
+
+    .sidebar-nav { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+    .nav-section-label {
+      font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 600;
+      color: var(--text-secondary); letter-spacing: 1.2px; padding: 10px 8px 4px;
+    }
+    .collapsed .nav-section-label { display: none; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+      border-radius: var(--radius); color: var(--text-secondary); font-size: 13.5px; font-weight: 500;
+      transition: background 0.18s, color 0.18s;
+    }
+    .nav-item:hover { background: var(--card-bg); color: var(--text-primary); }
+    .nav-item.active { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(0,229,160,0.15); }
+    .nav-item.active .nav-icon { color: var(--accent); }
+    .nav-icon { width: 18px; height: 18px; }
+    .collapsed .nav-label { display: none; }
+
+    .sidebar-bottom {
+      padding: 14px 16px; border-top: 1px solid var(--card-border);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .user-avatar {
+      width: 34px; height: 34px; border-radius: 50%; background: var(--accent-dim);
+      border: 1px solid rgba(0,229,160,0.3); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px;
+    }
+    .user-info { flex: 1; min-width: 0; }
+    .collapsed .user-info { display: none; }
+    .user-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user-role { font-size: 11px; color: var(--text-secondary); }
+    .logout-btn { color: var(--text-secondary); background: transparent; padding: 4px; border-radius: 4px; }
+    .logout-btn:hover { color: var(--high); }
+    .collapsed .logout-btn { display: none; }
+
+    .collapse-btn {
+      position: absolute; right: -12px; top: 22px; width: 24px; height: 24px;
+      border-radius: 50%; background: #12121e; border: 1px solid var(--card-border);
+      color: var(--text-secondary); display: flex; align-items: center; justify-content: center;
+      z-index: 60; transition: transform var(--transition);
+    }
+    .sidebar.collapsed .collapse-btn svg { transform: rotate(180deg); }
+
+    /* MAIN CONTENT */
+    .main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    .header {
+      height: var(--header-h); min-height: var(--header-h);
+      border-bottom: 1px solid var(--card-border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px; background: rgba(5,5,8,0.85); backdrop-filter: blur(12px);
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; }
+    .header-title { font-size: 17px; font-weight: 700; color: var(--text-primary); }
+    .header-subtitle { font-size: 12px; color: var(--text-secondary); margin-left: 6px; }
+    .header-actions { display: flex; align-items: center; gap: 12px; }
+
+    .content {
+      flex: 1; overflow-y: auto; padding: 28px; display: flex; flex-direction: column; gap: 24px;
+      max-width: 1200px; margin: 0 auto; width: 100%;
+    }
+
+    /* STEPPER */
+    .stepper-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      padding: 16px 24px; border-radius: 12px;
+    }
+    .step-item { display: flex; align-items: center; gap: 12px; }
+    .step-circle {
+      width: 32px; height: 32px; border-radius: 50%;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--card-border);
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600;
+      color: var(--text-secondary); transition: all 0.25s;
+    }
+    .step-item.active .step-circle {
+      background: var(--accent); color: #050508; border-color: var(--accent);
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+    .step-item.completed .step-circle {
+      background: var(--accent-dim); color: var(--accent); border-color: var(--accent);
+    }
+    .step-text { display: flex; flex-direction: column; }
+    .step-num { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-secondary); }
+    .step-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .step-item.active .step-title { color: var(--accent); }
+    .step-divider { flex: 1; height: 1px; background: var(--card-border); margin: 0 16px; }
+
+    /* WIZARD PANELS */
+    .wizard-card {
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 12px; padding: 28px;
+    }
+    .wizard-step { display: none; }
+    .wizard-step.active { display: block; animation: fadeIn 0.3s ease; }
+
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    .step-heading { font-size: 18px; font-weight: 700; margin-bottom: 8px; color: var(--text-primary); }
+    .step-desc { font-size: 13.5px; color: var(--text-secondary); margin-bottom: 24px; }
+
+    /* PROHIBITED QUESTIONS */
+    .question-list { display: flex; flex-direction: column; gap: 14px; }
+    .question-card {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);
+      border-radius: 10px; padding: 18px 20px; display: flex; justify-content: space-between; align-items: center;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .question-card:hover { border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.035); }
+    .q-info { flex: 1; padding-right: 20px; }
+    .q-article { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--accent); margin-bottom: 4px; }
+    .q-title { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+    .q-desc { font-size: 12px; color: var(--text-secondary); }
+    .q-options { display: flex; gap: 10px; }
+    .q-btn {
+      padding: 7px 16px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      background: rgba(255,255,255,0.05); color: var(--text-secondary); border: 1px solid var(--card-border);
+      cursor: pointer; transition: all 0.2s;
+    }
+    .q-btn.selected-no { background: rgba(0,229,160,0.12); color: var(--accent); border-color: var(--accent); }
+    .q-btn.selected-yes { background: rgba(239,68,68,0.15); color: var(--high); border-color: var(--high); }
+
+    /* PROHIBITED WARNING BANNER */
+    .prohibited-banner {
+      display: none; background: rgba(220,38,38,0.15); border: 1px solid var(--prohibited);
+      border-radius: 8px; padding: 16px 20px; margin-top: 20px; align-items: center; gap: 14px;
+    }
+    .prohibited-banner.visible { display: flex; }
+    .prohibited-banner svg { color: var(--prohibited); flex-shrink: 0; }
+    .banner-text h4 { font-size: 14px; font-weight: 700; color: #fca5a5; margin-bottom: 2px; }
+    .banner-text p { font-size: 12px; color: #fecaca; }
+
+    /* STEP 2 GRID */
+    .step2-layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; }
+    .checkbox-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 20px; }
+    .check-card {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);
+      border-radius: 8px; padding: 12px 16px; display: flex; align-items: center; gap: 12px;
+      cursor: pointer; transition: all 0.2s;
+    }
+    .check-card:hover { border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.04); }
+    .check-card.checked { border-color: var(--limited); background: rgba(245,158,11,0.08); }
+    .custom-check {
+      width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--card-border);
+      display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);
+    }
+    .check-card.checked .custom-check { background: var(--limited); border-color: var(--limited); color: #000; }
+    .check-label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+
+    /* LIVE RISK INDICATOR CARD */
+    .indicator-card {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);
+      border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 18px;
+    }
+    .indicator-header { font-size: 12px; font-family: 'JetBrains Mono', monospace; color: var(--text-secondary); text-transform: uppercase; }
+    .risk-gauge {
+      padding: 20px; border-radius: 10px; text-align: center;
+      transition: all 0.3s var(--transition);
+    }
+    .risk-gauge.minimal { background: rgba(0,229,160,0.1); border: 1px solid var(--accent); color: var(--accent); }
+    .risk-gauge.limited { background: rgba(245,158,11,0.1); border: 1px solid var(--limited); color: var(--limited); }
+    .risk-gauge.high { background: rgba(239,68,68,0.15); border: 1px solid var(--high); color: var(--high); }
+    .gauge-title { font-size: 22px; font-weight: 800; font-family: 'JetBrains Mono', monospace; margin-bottom: 4px; }
+    .gauge-desc { font-size: 12px; opacity: 0.9; }
+
+    /* FORM INPUTS */
+    .form-group { margin-bottom: 16px; }
+    .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+    .form-select, .form-input, .form-textarea {
+      width: 100%; background: #0c0c16; border: 1px solid var(--card-border);
+      border-radius: 6px; padding: 10px 14px; color: var(--text-primary); font-family: inherit; font-size: 13px;
+    }
+    .form-textarea { resize: vertical; min-height: 80px; }
+
+    /* STEP 3 CHECKLIST */
+    .obligations-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+    .obligation-card {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--card-border);
+      border-radius: 8px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .ob-info { display: flex; flex-direction: column; gap: 2px; }
+    .ob-tag { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--accent); }
+    .ob-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+    .switch-toggle {
+      width: 42px; height: 22px; background: rgba(255,255,255,0.1); border-radius: 12px;
+      position: relative; cursor: pointer; transition: background 0.2s;
+    }
+    .switch-toggle.on { background: var(--accent); }
+    .switch-knob {
+      width: 16px; height: 16px; background: #fff; border-radius: 50%;
+      position: absolute; top: 3px; left: 3px; transition: transform 0.2s;
+    }
+    .switch-toggle.on .switch-knob { transform: translateX(20px); }
+
+    /* ACTION BUTTONS */
+    .step-actions {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--card-border);
+    }
+    .btn-secondary {
+      padding: 10px 20px; border-radius: 6px; font-size: 13px; font-weight: 600;
+      background: rgba(255,255,255,0.05); color: var(--text-primary); border: 1px solid var(--card-border);
+      transition: background 0.2s;
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.1); }
+    .btn-primary {
+      padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600;
+      background: var(--accent); color: #050508; transition: all 0.2s;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    /* MODAL */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+      backdrop-filter: blur(8px); z-index: 1000; align-items: center; justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal-box {
+      background: #0d0d18; border: 1px solid var(--card-border);
+      border-radius: 16px; width: 90%; max-width: 520px; padding: 32px;
+      text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+      animation: modalIn 0.3s var(--transition);
+    }
+    @keyframes modalIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+    .modal-icon-badge {
+      width: 64px; height: 64px; border-radius: 50%; background: var(--accent-dim);
+      border: 1px solid var(--accent); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; margin: 0 auto 18px;
+    }
+    .modal-title { font-size: 20px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; }
+    .modal-desc { font-size: 13.5px; color: var(--text-secondary); margin-bottom: 24px; line-height: 1.6; }
+    .dossier-preview-box {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--card-border);
+      border-radius: 8px; padding: 14px; margin-bottom: 24px; text-align: left;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px;
+    }
+    .dp-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .dp-label { color: var(--text-secondary); }
+    .dp-val { color: var(--accent); font-weight: 600; }
+    .modal-btns { display: flex; gap: 12px; }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="assets/workspace.css" rel="stylesheet" />
+  <script src="assets/workspace-motion.js" defer></script>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <button class="collapse-btn" onclick="toggleSidebar()" aria-label="Toggle sidebar">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2L4 6l3.5 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <div class="sidebar-logo">
+      <svg class="logo-icon" viewBox="0 0 32 32" fill="none">
+        <path d="M16 2L4 7v9c0 7.18 5.19 13.9 12 15.6C22.81 29.9 28 23.18 28 16V7L16 2z" fill="rgba(0,229,160,0.12)" stroke="#00e5a0" stroke-width="1.5"/>
+        <path d="M12 16l3 3 5-5" stroke="#00e5a0" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div class="logo-text-wrap">
+        <span class="logo-name">ComplyGuard</span>
+        <span class="logo-badge">AI</span>
+      </div>
+    </div>
+    <div class="plan-badge">
+      <div class="plan-dot"></div>
+      <span class="plan-label">PROFESSIONAL PLAN</span>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">MAIN</div>
+      <a class="nav-item" href="dashboard.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><rect x="1" y="1" width="6.5" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="11" width="6.5" height="6" rx="1.5" stroke="currentColor" stroke-width="1.4"/><rect x="10.5" y="1" width="6.5" height="6" rx="1.5" stroke="currentColor" stroke-width="1.4"/><rect x="10.5" y="10" width="6.5" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span class="nav-label">Dashboard</span>
+      </a>
+      <a class="nav-item" href="models.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><rect x="1" y="4" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="9" r="1.5" fill="currentColor"/><path d="M9 7h5M9 11h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span class="nav-label">Model Registry</span>
+      </a>
+      <a class="nav-item active" href="assessment.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><path d="M9 1L2 5v5c0 4 3.1 7.7 7 8.4C12.9 17.7 16 14 16 10V5L9 1z" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 9l2 2 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="nav-label">Assessment Wizard</span>
+      </a>
+      <a class="nav-item" href="reports.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><path d="M3 2h8l4 4v10a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="currentColor" stroke-width="1.4"/><path d="M11 2v4h4" stroke="currentColor" stroke-width="1.4"/><path d="M5 9h8M5 12h5" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span class="nav-label">Reports</span>
+      </a>
+      <div class="nav-section-label">TOOLS</div>
+      <a class="nav-item" href="scanner.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="7" stroke="currentColor" stroke-width="1.4"/><circle cx="9" cy="9" r="3" stroke="currentColor" stroke-width="1.4"/><path d="M9 2v2M9 14v2M2 9h2M14 9h2" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span class="nav-label">PII Scanner</span>
+      </a>
+      <a class="nav-item" href="audit-logs.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><path d="M2 5h14M2 9h14M2 13h8" stroke="currentColor" stroke-width="1.4"/><circle cx="14" cy="13" r="2.5" stroke="currentColor" stroke-width="1.4"/><path d="M15.8 15.8l1.5 1.5" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span class="nav-label">Audit Trail</span>
+      </a>
+      <a class="nav-item" href="settings.html">
+        <svg class="nav-icon" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="2.5" stroke="currentColor" stroke-width="1.4"/><path d="M9 1.5v2M9 14.5v2M1.5 9h2M14.5 9h2M3.4 3.4l1.4 1.4M13.2 13.2l1.4 1.4M14.6 3.4l-1.4 1.4M4.8 13.2l-1.4 1.4" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span class="nav-label">Settings</span>
+      </a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="user-avatar">JD</div>
+      <div class="user-info">
+        <div class="user-name">John Doe</div>
+        <div class="user-role">Admin</div>
+      </div>
+      <a href="../login.html" class="logout-btn" title="Sign out">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6 2H3a1 1 0 00-1 1v10a1 1 0 001 1h3M11 11l3-3-3-3M14 8H6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </a>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <header class="header">
+      <div class="header-left">
+        <h1 class="header-title">EU AI Act Assessment Wizard</h1>
+        <span class="header-subtitle">Regulation (EU) 2024/1689 Official Compliance Classifier</span>
+      </div>
+      <div class="header-actions">
+        <a href="models.html" class="btn-secondary">Select Model</a>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- STEPPER BAR -->
+      <div class="stepper-bar">
+        <div class="step-item active" id="stepIndicator1">
+          <div class="step-circle">1</div>
+          <div class="step-text">
+            <span class="step-num">STEP 1</span>
+            <span class="step-title">Article 5 Check</span>
+          </div>
+        </div>
+        <div class="step-divider"></div>
+        <div class="step-item" id="stepIndicator2">
+          <div class="step-circle">2</div>
+          <div class="step-text">
+            <span class="step-num">STEP 2</span>
+            <span class="step-title">Annex III High-Risk</span>
+          </div>
+        </div>
+        <div class="step-divider"></div>
+        <div class="step-item" id="stepIndicator3">
+          <div class="step-circle">3</div>
+          <div class="step-text">
+            <span class="step-num">STEP 3</span>
+            <span class="step-title">Mitigation & Dossier</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- WIZARD CONTAINER -->
+      <div class="wizard-card">
+        <!-- ── STEP 1 ── -->
+        <div class="wizard-step active" id="step1">
+          <h2 class="step-heading">Article 5: Prohibited AI Practices</h2>
+          <p class="step-desc">Under Regulation (EU) 2024/1689 Article 5, certain AI practices pose unacceptable risks to human rights and are strictly prohibited in the EU market.</p>
+
+          <div class="question-list">
+            <div class="question-card">
+              <div class="q-info">
+                <div class="q-article">ARTICLE 5(1)(a)</div>
+                <div class="q-title">Subliminal Behavioral Manipulation</div>
+                <div class="q-desc">Does the system deploy subliminal techniques beyond a person's consciousness to materially distort behavior causing physical or psychological harm?</div>
+              </div>
+              <div class="q-options">
+                <button class="q-btn selected-no" onclick="setProhibitedAnswer(this, 1, false)">No</button>
+                <button class="q-btn" onclick="setProhibitedAnswer(this, 1, true)">Yes</button>
+              </div>
+            </div>
+
+            <div class="question-card">
+              <div class="q-info">
+                <div class="q-article">ARTICLE 5(1)(b)</div>
+                <div class="q-title">Exploitation of Vulnerabilities</div>
+                <div class="q-desc">Does the system exploit vulnerabilities of specific persons due to age, disability, or social/economic situation to distort behavior?</div>
+              </div>
+              <div class="q-options">
+                <button class="q-btn selected-no" onclick="setProhibitedAnswer(this, 2, false)">No</button>
+                <button class="q-btn" onclick="setProhibitedAnswer(this, 2, true)">Yes</button>
+              </div>
+            </div>
+
+            <div class="question-card">
+              <div class="q-info">
+                <div class="q-article">ARTICLE 5(1)(c)</div>
+                <div class="q-title">Social Scoring by Public Authorities</div>
+                <div class="q-desc">Does the system evaluate or classify natural persons based on social behavior or personality traits leading to detrimental treatment?</div>
+              </div>
+              <div class="q-options">
+                <button class="q-btn selected-no" onclick="setProhibitedAnswer(this, 3, false)">No</button>
+                <button class="q-btn" onclick="setProhibitedAnswer(this, 3, true)">Yes</button>
+              </div>
+            </div>
+
+            <div class="question-card">
+              <div class="q-info">
+                <div class="q-article">ARTICLE 5(1)(d)</div>
+                <div class="q-title">Real-time Remote Biometric Surveillance</div>
+                <div class="q-desc">Is the system used for 'real-time' remote biometric identification in publicly accessible spaces for law enforcement purposes?</div>
+              </div>
+              <div class="q-options">
+                <button class="q-btn selected-no" onclick="setProhibitedAnswer(this, 4, false)">No</button>
+                <button class="q-btn" onclick="setProhibitedAnswer(this, 4, true)">Yes</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="prohibited-banner" id="prohibitedBanner">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2"/><path d="M12 8v4M12 16h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <div class="banner-text">
+              <h4>WARNING: Prohibited System Classification</h4>
+              <p>One or more selections trigger Article 5 prohibition. This system cannot be placed on the EU market under penalties up to €35M or 7% global annual turnover.</p>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <div></div>
+            <button class="btn-primary" onclick="goToStep(2)">Continue to Step 2 &rarr;</button>
+          </div>
+        </div>
+
+        <!-- ── STEP 2 ── -->
+        <div class="wizard-step" id="step2">
+          <h2 class="step-heading">Annex III: High-Risk Category Assessment</h2>
+          <p class="step-desc">Select all sectors and deployment domains that apply to your AI system to evaluate mandatory regulatory requirements.</p>
+
+          <div class="step2-layout">
+            <div>
+              <div class="checkbox-grid">
+                <div class="check-card" onclick="toggleAnnex(this, 'Biometrics')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Biometric identification and categorization of natural persons</span>
+                </div>
+                <div class="check-card" onclick="toggleAnnex(this, 'Critical Infra')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Critical infrastructure safety component (energy, water, traffic)</span>
+                </div>
+                <div class="check-card" onclick="toggleAnnex(this, 'Education')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Educational & vocational admission, scoring or monitoring</span>
+                </div>
+                <div class="check-card checked" onclick="toggleAnnex(this, 'Employment')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Employment, recruitment, worker management & performance evaluation</span>
+                </div>
+                <div class="check-card checked" onclick="toggleAnnex(this, 'Essential Services')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Access to essential services (credit scoring, health insurance, emergency)</span>
+                </div>
+                <div class="check-card" onclick="toggleAnnex(this, 'Law Enforcement')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Law enforcement risk assessment, polygraphs, evidence evaluation</span>
+                </div>
+                <div class="check-card" onclick="toggleAnnex(this, 'Migration')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Migration, asylum and border control management</span>
+                </div>
+                <div class="check-card" onclick="toggleAnnex(this, 'Justice')">
+                  <div class="custom-check"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                  <span class="check-label">Administration of justice & democratic processes</span>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Deployment Environment & Context</label>
+                <select class="form-select">
+                  <option>B2B Enterprise SaaS (Commercial Cloud)</option>
+                  <option>B2C Direct Consumer Application</option>
+                  <option>Public Sector / Government Entity</option>
+                  <option>Internal Corporate Automation</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">System Intended Purpose Summary</label>
+                <textarea class="form-textarea" placeholder="Describe the model's inputs, core decision logic, and human oversight level...">Automated creditworthiness scoring model evaluating borrower financial records and issuing preliminary loan approvals.</textarea>
+              </div>
+            </div>
+
+            <!-- RISK INDICATOR -->
+            <div>
+              <div class="indicator-card">
+                <div class="indicator-header">Live Classification Engine</div>
+                <div class="risk-gauge high" id="riskGauge">
+                  <div class="gauge-title" id="gaugeTier">HIGH RISK</div>
+                  <div class="gauge-desc" id="gaugeSub">Annex III Category Match (2 hits)</div>
+                </div>
+
+                <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
+                  Systems matching Annex III fall under mandatory Articles 9-15 conformity assessments, CE marking requirements, and EU database registration before commercialization.
+                </div>
+
+                <div style="padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid var(--card-border);">
+                  <div style="font-size: 11px; font-weight: 600; color: var(--accent); margin-bottom: 4px;">STATUTORY DEADLINE</div>
+                  <div style="font-size: 12px; color: var(--text-primary);">High-Risk enforcement: <strong>August 2, 2026</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <button class="btn-secondary" onclick="goToStep(1)">&larr; Back to Step 1</button>
+            <button class="btn-primary" onclick="goToStep(3)">Continue to Step 3 &rarr;</button>
+          </div>
+        </div>
+
+        <!-- ── STEP 3 ── -->
+        <div class="wizard-step" id="step3">
+          <h2 class="step-heading">Step 3: Chapter 2 Mandatory Obligations (Articles 9-15)</h2>
+          <p class="step-desc">Confirm implemented technical controls and governance procedures required for High-Risk CE technical documentation.</p>
+
+          <div class="obligations-list">
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 9</span>
+                <span class="ob-title">Continuous Risk Management System</span>
+              </div>
+              <div class="switch-toggle on" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 10</span>
+                <span class="ob-title">Data Governance & Bias Mitigation Controls</span>
+              </div>
+              <div class="switch-toggle on" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 11</span>
+                <span class="ob-title">Annex IV Technical Documentation Dossier</span>
+              </div>
+              <div class="switch-toggle on" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 12</span>
+                <span class="ob-title">Automated Event Logging & Audit Traceability</span>
+              </div>
+              <div class="switch-toggle on" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 13</span>
+                <span class="ob-title">Deployer Transparency & Instructions for Use</span>
+              </div>
+              <div class="switch-toggle" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 14</span>
+                <span class="ob-title">Human Oversight Interface (Human-in-the-Loop)</span>
+              </div>
+              <div class="switch-toggle on" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+
+            <div class="obligation-card">
+              <div class="ob-info">
+                <span class="ob-tag">ARTICLE 15</span>
+                <span class="ob-title">Accuracy, Cybersecurity & Robustness Verification</span>
+              </div>
+              <div class="switch-toggle" onclick="toggleSwitch(this)"><div class="switch-knob"></div></div>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <button class="btn-secondary" onclick="goToStep(2)">&larr; Back to Step 2</button>
+            <button class="btn-primary" onclick="showCompletionModal()">Issue Compliance Dossier &rarr;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- COMPLETION MODAL -->
+<div class="modal-overlay" id="completionModal">
+  <div class="modal-box">
+    <div class="modal-icon-badge">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M20 6L9 17l-5-5" stroke="#00e5a0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h3 class="modal-title">Assessment Completed!</h3>
+    <p class="modal-desc">Conformity evaluation successfully processed. Cryptographic SHA-256 seal generated and registered to the audit chain.</p>
+
+    <div class="dossier-preview-box">
+      <div class="dp-row"><span class="dp-label">DOSSIER NUMBER:</span><span class="dp-val">#RPT-2849</span></div>
+      <div class="dp-row"><span class="dp-label">CLASSIFICATION:</span><span class="dp-val" style="color:var(--high)">HIGH_RISK (Annex III)</span></div>
+      <div class="dp-row"><span class="dp-label">COMPLIANCE SCORE:</span><span class="dp-val">76.4%</span></div>
+      <div class="dp-row"><span class="dp-label">SHA-256 HASH:</span><span class="dp-val" style="font-size:9px">e7c10b4f...a89d</span></div>
+    </div>
+
+    <div class="modal-btns">
+      <a href="reports.html" class="btn-secondary" style="flex:1">View in Reports</a>
+      <a href="reports.html" class="btn-primary" style="flex:1">Download PDF Dossier</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  let prohibitedAny = false;
+  let annexCount = 2;
+
+  function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('collapsed');
+  }
+
+  function goToStep(stepNum) {
+    document.querySelectorAll('.wizard-step').forEach(s => s.classList.remove('active'));
+    document.getElementById('step' + stepNum).classList.add('active');
+
+    for (let i = 1; i <= 3; i++) {
+      const ind = document.getElementById('stepIndicator' + i);
+      ind.classList.remove('active', 'completed');
+      if (i === stepNum) ind.classList.add('active');
+      else if (i < stepNum) ind.classList.add('completed');
+    }
+  }
+
+  function setProhibitedAnswer(btn, qNum, isYes) {
+    const parent = btn.parentElement;
+    parent.querySelectorAll('.q-btn').forEach(b => b.className = 'q-btn');
+    if (isYes) {
+      btn.className = 'q-btn selected-yes';
+    } else {
+      btn.className = 'q-btn selected-no';
+    }
+
+    const anyYes = document.querySelectorAll('.selected-yes').length > 0;
+    const banner = document.getElementById('prohibitedBanner');
+    if (anyYes) banner.classList.add('visible');
+    else banner.classList.remove('visible');
+  }
+
+  function toggleAnnex(card, category) {
+    card.classList.toggle('checked');
+    const checkedCount = document.querySelectorAll('.check-card.checked').length;
+    const gauge = document.getElementById('riskGauge');
+    const tier = document.getElementById('gaugeTier');
+    const sub = document.getElementById('gaugeSub');
+
+    gauge.className = 'risk-gauge';
+    if (checkedCount === 0) {
+      gauge.classList.add('minimal');
+      tier.innerText = 'MINIMAL RISK';
+      sub.innerText = 'No Annex III criteria matched';
+    } else if (checkedCount <= 2) {
+      gauge.classList.add('limited');
+      tier.innerText = 'LIMITED RISK';
+      sub.innerText = `Article 50 transparency requirements (${checkedCount} hits)`;
+    } else {
+      gauge.classList.add('high');
+      tier.innerText = 'HIGH RISK';
+      sub.innerText = `Full Annex III conformity required (${checkedCount} hits)`;
+    }
+  }
+
+  function toggleSwitch(toggle) {
+    toggle.classList.toggle('on');
+  }
+
+  function showCompletionModal() {
+    document.getElementById('completionModal').classList.add('active');
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+#!/bin/sh
+set -euo pipefail
+umask 077
+: "${COMPLYGUARD_BACKUP_AGE_RECIPIENT:?Set an age recipient before enabling PostgreSQL backups}"
+: "${PGHOST:?Set PGHOST}"
+: "${PGDATABASE:?Set PGDATABASE}"
+: "${PGUSER:?Set PGUSER}"
+
+mkdir -p /backups
+chmod 700 /backups
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+final="/backups/complyguard-${stamp}.dump.age"
+tmp="${final}.partial"
+verify_dir=""
+trap 'rm -f "$tmp"; if [ -n "$verify_dir" ]; then rm -rf "$verify_dir"; fi' EXIT HUP INT TERM
+
+pg_dump --format=custom --no-owner --no-acl --file=- | age --encrypt --recipient "$COMPLYGUARD_BACKUP_AGE_RECIPIENT" > "$tmp"
+chmod 600 "$tmp"
+mv "$tmp" "$final"
+archive_name=$(basename "$final")
+(cd /backups && sha256sum "$archive_name" > "${archive_name}.sha256")
+chmod 600 "/backups/${archive_name}.sha256"
+
+: "${COMPLYGUARD_BACKUP_S3_URI:?Set a private S3-compatible bucket URI before enabling scheduled backups}"
+: "${AWS_REGION:?Set AWS_REGION for the backup destination}"
+remote="${COMPLYGUARD_BACKUP_S3_URI%/}"
+aws s3 cp "$final" "${remote}/${archive_name}" --only-show-errors --sse AES256
+aws s3 cp "${final}.sha256" "${remote}/${archive_name}.sha256" --only-show-errors --sse AES256
+
+# Read the remote object back and compare its digest before reporting success.
+verify_dir=$(mktemp -d /tmp/complyguard-backup-check.XXXXXX)
+aws s3 cp "${remote}/${archive_name}" "${verify_dir}/${archive_name}" --only-show-errors
+local_hash=$(sha256sum "$final" | awk '{print $1}')
+remote_hash=$(sha256sum "${verify_dir}/${archive_name}" | awk '{print $1}')
+if [ "$local_hash" != "$remote_hash" ]; then
+    printf 'Remote backup digest mismatch for %s\n' "$archive_name" >&2
+    exit 1
+fi
+
+date -u +%s > /backups/.last-success.tmp
+mv /backups/.last-success.tmp /backups/.last-success
+find /backups -type f -name 'complyguard-*.dump.age*' -mtime "+${COMPLYGUARD_BACKUP_RETENTION_DAYS:-30}" -delete
+printf 'Encrypted PostgreSQL backup created and remote digest verified: %s\n' "$archive_name"

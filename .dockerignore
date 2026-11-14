@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+backend/data/
+**/__pycache__/
+**/*.py[cod]
+node_modules/
+test-results/
+playwright-report/

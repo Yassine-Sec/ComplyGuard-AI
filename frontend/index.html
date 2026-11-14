@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ComplyGuard · AI governance workspace</title>
+    <!-- Modern Typography: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="tailwind.config.js"></script>
+    <style>
+        :root {
+            --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+            --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+        }
+
+        body {
+            background-color: #09090b;
+            color: #f4f4f5;
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            position: relative;
+            isolation: isolate;
+        }
+
+        .workspace-atmosphere {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            overflow: hidden;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse at 84% 8%, rgba(35, 67, 49, .23), transparent 38%),
+                radial-gradient(ellipse at 4% 72%, rgba(106, 77, 48, .10), transparent 30%);
+        }
+        .workspace-atmosphere::after {
+            content: "";
+            position: absolute;
+            width: 30rem;
+            height: 30rem;
+            top: -20rem;
+            right: 3%;
+            border-radius: 50%;
+            background: rgba(63, 106, 79, .12);
+            filter: blur(70px);
+            animation: atmosphereDrift 26s ease-in-out infinite alternate;
+        }
+        .workspace-thread {
+            position: absolute;
+            width: min(100vw, 1440px);
+            height: min(84vh, 780px);
+            top: 0;
+            right: 0;
+            opacity: .34;
+        }
+        .workspace-thread path {
+            fill: none;
+            stroke: url(#thread-gradient);
+            stroke-width: 1;
+            stroke-linecap: round;
+            stroke-dasharray: 2 13;
+            animation: threadTravel 34s linear infinite;
+        }
+        .workspace-thread path:nth-of-type(2) { animation-duration: 46s; animation-direction: reverse; opacity: .64; }
+        .workspace-thread circle {
+            fill: #93aa82;
+            opacity: .42;
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: nodePulse 8s ease-in-out infinite;
+        }
+        @keyframes threadTravel { to { stroke-dashoffset: -180; } }
+        @keyframes nodePulse { 0%, 100% { opacity: .18; transform: scale(.82); } 50% { opacity: .55; transform: scale(1); } }
+        @keyframes atmosphereDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-34px, 20px, 0); } }
+
+        /* Emil Kowalski Design Engineering Rules */
+        button, .interactive-btn {
+            transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+        }
+        button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+            outline: 2px solid rgba(134, 188, 145, .8);
+            outline-offset: 3px;
+        }
+        button:active, .interactive-btn:active {
+            transform: scale(0.97);
+        }
+        article {
+            transition: transform 220ms var(--ease-out), border-color 220ms var(--ease-out), background-color 220ms var(--ease-out);
+        }
+        article:hover {
+            transform: translateY(-2px);
+            border-color: rgba(113, 141, 116, .45);
+        }
+
+        /* Origin-aware dialog modal */
+        .modal-enter {
+            animation: modalEnter 220ms var(--ease-out) forwards;
+        }
+        @keyframes modalEnter {
+            from {
+                opacity: 0;
+                transform: scale(0.96) translateY(6px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        /* Subtle Stagger Items */
+        .stagger-1 { animation: fadeIn 200ms var(--ease-out) 30ms forwards; }
+        .stagger-2 { animation: fadeIn 200ms var(--ease-out) 70ms forwards; }
+        .stagger-3 { animation: fadeIn 200ms var(--ease-out) 110ms forwards; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #09090b; }
+        ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+        }
+    </style>
+    <link rel="stylesheet" href="workspace.css?v=20261113.2">
+</head>
+<body class="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-400 auth-pending">
+
+    <div class="workspace-atmosphere" aria-hidden="true">
+        <svg class="workspace-thread" viewBox="0 0 1440 780" preserveAspectRatio="xMaxYMin slice">
+            <defs>
+                <linearGradient id="thread-gradient" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#82957c" stop-opacity=".08" />
+                    <stop offset="54%" stop-color="#8d9f79" stop-opacity=".48" />
+                    <stop offset="100%" stop-color="#b68a5c" stop-opacity=".12" />
+                </linearGradient>
+            </defs>
+            <path d="M730 -90 C890 10 895 95 1040 126 S1250 218 1140 286 1000 393 1156 478 1315 584 1240 790" />
+            <path d="M1032 -90 C890 55 1018 144 1204 184 S1394 310 1270 374 1088 474 1200 566 1268 666 1180 800" />
+            <circle cx="1040" cy="126" r="2.3" />
+            <circle cx="1156" cy="478" r="2" style="animation-delay: -3s" />
+            <circle cx="1270" cy="374" r="1.8" style="animation-delay: -5s" />
+        </svg>
+    </div>
+
+    <main id="auth-screen" class="auth-screen" hidden>
+        <section class="auth-entry">
+            <a class="auth-brand" href="/" aria-label="ComplyGuard home"><span class="auth-brand-mark">C</span><span>ComplyGuard <i>AI</i></span></a>
+            <div class="auth-entry-copy">
+                <div class="auth-eyebrow">A quiet place to do the work</div>
+                <h1>Give every AI system a record you can stand behind.</h1>
+                <p>Keep the intended use, screening answers, follow-up work and supporting events together in one workspace.</p>
+            </div>
+            <div class="auth-form-card">
+                <div class="auth-switch" role="tablist" aria-label="Account access">
+                    <button type="button" class="is-active" data-auth-mode="login" role="tab" aria-selected="true">Sign in</button>
+                    <button type="button" data-auth-mode="register" role="tab" aria-selected="false">Create workspace</button>
+                </div>
+                <form id="login-form" class="auth-form" autocomplete="on">
+                    <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254" /></label>
+                    <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+                    <button class="auth-submit" type="submit">Enter workspace <span aria-hidden="true">↗</span></button>
+                    <button class="auth-text-button" type="button" data-auth-mode="forgot">Forgot your password?</button>
+                </form>
+                <form id="register-form" class="auth-form" autocomplete="on" hidden>
+                    <label>Your name<input name="full_name" autocomplete="name" required maxlength="120" /></label>
+                    <label>Workspace name<input name="company_name" autocomplete="organization" required maxlength="120" /></label>
+                    <label>Work email<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
+                    <label>Password <small>12 characters or more</small><input name="password" type="password" autocomplete="new-password" minlength="12" required maxlength="128" /></label>
+                    <label class="auth-consent"><input name="consent" type="checkbox" required /><span>I agree to the <a data-legal="terms" href="/terms.html">terms</a> and have read the <a data-legal="privacy" href="/privacy.html">privacy notice</a>.</span></label>
+                    <button class="auth-submit" type="submit">Create a 14-day workspace <span aria-hidden="true">↗</span></button>
+                    <p class="auth-footnote">No card is needed to begin. The trial is limited to 3 registered systems.</p>
+                </form>
+                <form id="forgot-form" class="auth-form" autocomplete="on" hidden>
+                    <p class="auth-form-intro">Enter the email on your account. If email delivery is configured, we will send a one-time reset link.</p>
+                    <label id="forgot-email-label">Email address<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
+                    <label id="reset-password-field" hidden>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" /></label>
+                    <button class="auth-submit" type="submit" id="forgot-submit">Send reset link <span aria-hidden="true">↗</span></button>
+                    <button class="auth-text-button" type="button" data-auth-mode="login">Back to sign in</button>
+                </form>
+                <p id="auth-message" class="auth-message" role="status" aria-live="polite"></p>
+                <p class="auth-legal-note">Screening support for human review. Not legal advice or a compliance certification.</p>
+            </div>
+            <div class="auth-bottom"><span>COMPLYGUARD / WORKSPACE</span><a data-legal="privacy" href="/privacy.html">Privacy</a><a data-legal="terms" href="/terms.html">Terms</a><a href="/#contact" id="auth-help-link">Contact</a></div>
+        </section>
+        <aside class="auth-story" aria-label="Workspace overview">
+            <div class="auth-story-top"><span class="auth-story-mark">CG</span><span>GOVERNANCE / WORKSPACE</span><span class="auth-live"><i></i> PRIVATE BY WORKSPACE</span></div>
+            <div class="auth-story-center">
+                <span class="auth-story-index">ONE REVIEW, THREE CONNECTED PARTS</span>
+                <div class="auth-path">
+                    <article><span>01</span><div><strong>Describe the system</strong><p>Purpose, provider and deployment context.</p></div><b>01</b></article>
+                    <article><span>02</span><div><strong>Review its use</strong><p>Answer configured screening questions and controls.</p></div><b>02</b></article>
+                    <article><span>03</span><div><strong>Keep the reasoning</strong><p>Print a record and inspect linked audit events.</p></div><b>03</b></article>
+                </div>
+                <div class="auth-story-note"><span>01—03</span><p>The work stays connected to the system being reviewed.</p><svg viewBox="0 0 140 22" aria-hidden="true"><path d="M1 16c19-13 29-12 42-4s25 11 38 3 27-12 58-6" /></svg></div>
+            </div>
+            <footer><span>BUILT FOR REVIEW, NOT AUTOMATIC APPROVAL</span><span>© COMPLYGUARD AI</span></footer>
+        </aside>
+    </main>
+
+    <!-- Top Enterprise Navigation -->
+    <header class="border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <button type="button" aria-label="Open overview" class="flex items-center space-x-3 cursor-pointer border-0 bg-transparent p-0 text-left" data-action="switch-view" data-view="overview">
+                    <div class="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-900/30">
+                        CG
+                    </div>
+                    <div>
+                        <span class="font-bold tracking-tight text-white text-base">ComplyGuard <span class="text-emerald-400">AI</span></span>
+                        <span class="hidden sm:inline-block ml-2 text-[10px] font-mono uppercase bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-800/50">EU AI Act Workspace</span>
+                    </div>
+                </button>
+
+                <nav class="hidden xl:flex items-center space-x-1 pl-8">
+                    <button data-action="switch-view" data-view="overview" id="nav-overview" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800 text-white">Overview</button>
+                    <button data-action="switch-view" data-view="inventory" id="nav-inventory" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Model Registry</button>
+                    <button data-action="switch-view" data-view="assessment" id="nav-assessment" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">AI Act Wizard</button>
+                    <button data-action="switch-view" data-view="guardrails" id="nav-guardrails" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">PII & Safety Scanner</button>
+                    <button data-action="switch-view" data-view="reports" id="nav-reports" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Reports</button>
+                    <button data-action="switch-view" data-view="audit" id="nav-audit" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Audit Trail</button>
+                </nav>
+                <select aria-label="Workspace section" data-action="workspace-nav" class="xl:hidden w-[92px] rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-200">
+                    <option value="">Menu</option>
+                    <option value="overview">Overview</option>
+                    <option value="inventory">Registry</option>
+                    <option value="assessment">Assessment</option>
+                    <option value="guardrails">Scanner</option>
+                    <option value="reports">Reports</option>
+                    <option value="audit">Audit</option>
+                    <option value="plans">Plans</option>
+                </select>
+            </div>
+
+            <div class="flex items-center space-x-3">
+                <span id="backend-connection-status" class="hidden sm:inline-flex items-center gap-1.5 text-[10px] text-zinc-400"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>Connecting</span>
+                <button data-action="open-pricing" class="interactive-btn hidden sm:flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800/90 border border-zinc-700/80 text-zinc-200 hover:border-zinc-600">
+                    <span class="w-2 h-2 rounded-full bg-zinc-400"></span>
+                    <span>Plans</span>
+                </button>
+                <div class="h-4 w-px bg-zinc-800"></div>
+                <div class="flex items-center space-x-2 pl-1">
+                    <div id="workspace-user-avatar" class="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-medium text-zinc-300" aria-hidden="true">
+                        CG
+                    </div>
+                    <span id="workspace-user-name" class="text-xs font-medium text-zinc-300 hidden lg:inline">Workspace</span>
+                </div>
+                <button type="button" id="account-open-button" data-action="open-account" aria-label="Account settings" class="interactive-btn text-[11px] text-zinc-400 hover:text-white">Account</button>
+                <button type="button" id="sign-out-button" class="interactive-btn text-[11px] text-zinc-400 hover:text-white" aria-label="Sign out" title="Sign out">Sign out</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- ========================================================================= -->
+        <!-- VIEW 1: EXECUTIVE OVERVIEW -->
+        <!-- ========================================================================= -->
+        <div id="view-overview" class="space-y-8">
+            <section class="overview-story" aria-labelledby="overview-title">
+                <div class="overview-story-copy">
+                    <div class="overview-kicker"><span></span> YOUR GOVERNANCE WORKSPACE <b id="overview-plan-label">14 DAY TRIAL</b></div>
+                    <h1 id="overview-title">A clearer record<br/>for every <em>AI system.</em></h1>
+                    <p>Bring system context, screening and follow-up into one reviewable thread. Start with one system; the workspace will keep each next step attached to it.</p>
+                    <div class="overview-actions"><button data-action="open-model" class="overview-primary">Add your first system <span>↗</span></button><button data-action="open-guide" class="overview-secondary">How this workspace works</button></div>
+                    <div class="overview-caption"><i></i> Human review stays part of every decision.</div>
+                </div>
+                <div class="overview-route" aria-label="Three steps in the review workflow">
+                    <div class="route-top"><span>THE REVIEW PATH</span><span>01 — 03</span></div>
+                    <div class="route-line" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <article><span>01</span><div><strong>Register the system</strong><p>Record provider, purpose and deployment.</p></div><b>→</b></article>
+                    <article><span>02</span><div><strong>Screen the intended use</strong><p>Answer the questions that fit your use case.</p></div><b>→</b></article>
+                    <article><span>03</span><div><strong>Keep the review trail</strong><p>Return to reports and linked events later.</p></div><b>↗</b></article>
+                    <div class="route-foot"><span>PRIVATE WORKSPACE</span><span>LOCAL DATA · YOUR ACCOUNT</span></div>
+                </div>
+            </section>
+            <div class="workspace-guide hidden" id="workspace-guide">
+                <div><span class="overview-kicker"><span></span> A SHORT FIELD GUIDE</span><h2>Start with context. Finish with a traceable review.</h2><p>ComplyGuard organises work around the system’s intended purpose. It does not decide legal status for you.</p></div>
+                <div class="guide-grid"><article><b>01 / INVENTORY</b><h3>Give the system a home</h3><p>Describe the provider, deployment and intended purpose. Keep records in your workspace.</p></article><article><b>02 / SCREENING</b><h3>Answer for this use</h3><p>Work through each configured question. The rules engine highlights topics to review.</p></article><article><b>03 / EVIDENCE</b><h3>Keep the trail</h3><p>Print the result and inspect the event chain. Ask qualified counsel about legal obligations.</p></article></div>
+                <button type="button" data-action="open-guide" class="guide-close">Close guide</button>
+            </div>
+            <!-- Executive Banner -->
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-gradient-to-r from-zinc-900 to-zinc-900/60 border border-zinc-800/80">
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">Workspace at a glance</h1>
+                    <p class="text-sm text-zinc-400 mt-1">Your AI inventory, review status, and evidence trail.</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button data-action="start-assessment" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950 flex items-center space-x-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        <span>New readiness assessment</span>
+                    </button>
+                    <button data-action="download-latest-report" class="interactive-btn px-3 py-2 text-xs font-medium rounded-lg bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-zinc-200">
+                        Open print-ready dossier
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top Metric Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Overall Score -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800/90 flex items-center justify-between">
+                    <div>
+                        <div class="text-xs font-medium text-zinc-400 uppercase tracking-wider">Questionnaire Score</div>
+                        <div id="metric-compliance-score" class="text-3xl font-extrabold text-white mt-1">—<span class="text-sm text-zinc-500 font-normal">/100</span></div>
+                        <div class="text-xs text-zinc-400 font-medium mt-1 flex items-center">
+                            <span>Score appears after an assessment</span>
+                        </div>
+                    </div>
+                    <div class="w-12 h-12 rounded-xl bg-emerald-950/60 border border-emerald-800/50 flex items-center justify-center text-emerald-400 font-bold">
+                        —
+                    </div>
+                </div>
+
+                <!-- Active AI Systems -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800/90">
+                    <div class="text-xs font-medium text-zinc-400 uppercase tracking-wider">Cataloged AI Models</div>
+                    <div class="text-3xl font-extrabold text-white mt-1"><span id="metric-model-count">—</span> <span class="text-xs font-normal text-zinc-500">Systems</span></div>
+                    <div id="metric-model-count-note" class="text-xs text-zinc-400 mt-1">Loading workspace registry</div>
+                </div>
+
+                <!-- High Risk Systems -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800/90">
+                    <div class="text-xs font-medium text-zinc-400 uppercase tracking-wider">Annex III High Risk</div>
+                    <div class="text-3xl font-extrabold text-amber-400 mt-1"><span id="metric-high-risk-count">—</span> <span class="text-xs font-normal text-zinc-500">Flagged</span></div>
+                    <div class="text-xs text-amber-500/90 mt-1">Based on registry status</div>
+                </div>
+
+                <!-- Audit Integrity -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800/90">
+                    <div class="text-xs font-medium text-zinc-400 uppercase tracking-wider">Hash-chained Audit Trail</div>
+                    <div class="text-xl font-bold text-emerald-400 mt-2 flex items-center space-x-1.5">
+                        <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+                        <span id="metric-audit-status">Checking</span>
+                    </div>
+                    <div class="text-xs text-zinc-500 mt-1">Chained SHA-256 Hashes Validated</div>
+                </div>
+            </div>
+
+            <!-- Global Regulatory Frameworks Health Matrix -->
+            <div class="p-6 rounded-xl bg-zinc-900/90 border border-zinc-800/90">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Unified Regulatory Mapping Framework</h2>
+                        <p class="text-xs text-zinc-400">Illustrative cross-map estimates derived from the EU AI Act questionnaire, not separate framework audits</p>
+                    </div>
+                    <span class="text-xs font-mono text-zinc-500">Scores from latest assessment</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-zinc-300">EU AI Act</span>
+                            <span class="text-[10px] font-mono bg-blue-950 text-blue-400 px-1.5 py-0.5 rounded border border-blue-800/40">2024/1689</span>
+                        </div>
+                        <div id="framework-score-eu" class="text-2xl font-bold text-white mt-2">—</div>
+                        <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                            <div id="framework-bar-eu" class="bg-blue-500 h-full rounded-full" style="width: 0%"></div>
+                        </div>
+                        <div id="framework-status-eu" class="text-[11px] text-zinc-400 mt-2">No assessment yet</div>
+                    </div>
+
+                    <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-zinc-300">ISO/IEC 42001</span>
+                            <span class="text-[10px] font-mono bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-800/40">AIMS:2023</span>
+                        </div>
+                        <div id="framework-score-iso" class="text-2xl font-bold text-white mt-2">—</div>
+                        <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                            <div id="framework-bar-iso" class="bg-emerald-500 h-full rounded-full" style="width: 0%"></div>
+                        </div>
+                        <div id="framework-status-iso" class="text-[11px] text-zinc-400 mt-2">No assessment yet</div>
+                    </div>
+
+                    <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-zinc-300">NIST AI RMF</span>
+                            <span class="text-[10px] font-mono bg-purple-950 text-purple-400 px-1.5 py-0.5 rounded border border-purple-800/40">AI 100-1</span>
+                        </div>
+                        <div id="framework-score-nist" class="text-2xl font-bold text-white mt-2">—</div>
+                        <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                            <div id="framework-bar-nist" class="bg-purple-500 h-full rounded-full" style="width: 0%"></div>
+                        </div>
+                        <div id="framework-status-nist" class="text-[11px] text-zinc-400 mt-2">No assessment yet</div>
+                    </div>
+
+                    <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-zinc-300">GDPR Art. 22</span>
+                            <span class="text-[10px] font-mono bg-amber-950 text-amber-400 px-1.5 py-0.5 rounded border border-amber-800/40">Privacy</span>
+                        </div>
+                        <div id="framework-score-gdpr" class="text-2xl font-bold text-white mt-2">—</div>
+                        <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                            <div id="framework-bar-gdpr" class="bg-amber-500 h-full rounded-full" style="width: 0%"></div>
+                        </div>
+                        <div id="framework-status-gdpr" class="text-[11px] text-zinc-400 mt-2">No assessment yet</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Systems Table -->
+            <div class="rounded-xl bg-zinc-900/90 border border-zinc-800/90 overflow-hidden">
+                <div class="p-5 border-b border-zinc-800 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-semibold text-white">AI Inventory & Registry Status</h3>
+                        <p class="text-xs text-zinc-400">Systems currently stored in this workspace</p>
+                    </div>
+                    <button data-action="switch-view" data-view="inventory" class="interactive-btn text-xs text-emerald-400 hover:text-emerald-300 font-medium">Manage All Systems →</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-zinc-950/60 text-zinc-400 uppercase tracking-wider text-[10px]">
+                            <tr>
+                                <th class="py-3 px-4">System Name</th>
+                                <th class="py-3 px-4">Base Provider</th>
+                                <th class="py-3 px-4">Deployment</th>
+                                <th class="py-3 px-4">Data Sensitivity</th>
+                                <th class="py-3 px-4">Registry Status</th>
+                                <th class="py-3 px-4 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="overview-model-table" class="divide-y divide-zinc-800/60 font-medium text-zinc-300">
+                            <tr><td colspan="6" class="py-6 px-4 text-center text-zinc-500">Loading workspace registry…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VIEW 2: AI ACT ASSESSMENT WIZARD -->
+        <!-- ========================================================================= -->
+        <div id="view-assessment" class="hidden space-y-6">
+            <div class="assessment-toolbar flex items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+                <div>
+                    <h2 class="text-xl font-bold text-white">EU AI Act Readiness Assessment</h2>
+                    <p class="text-xs text-zinc-400">Questionnaire screening across selected risk and control topics. Review results with qualified counsel.</p>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-xs font-mono text-zinc-400">Target System:</span>
+                    <select id="wizard-model-select" class="bg-zinc-900 border border-zinc-700 rounded-md text-xs px-2.5 py-1.5 text-zinc-200">
+                        <option value="">Register a system first</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Dynamic Risk Meter Indicator -->
+            <div id="live-risk-bar" class="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between">
+                <div>
+                    <div class="text-[11px] font-mono uppercase text-zinc-400">Calculated Risk Tier</div>
+                    <div id="current-risk-display" class="text-lg font-bold text-zinc-300 mt-0.5">Select answers to preview risk</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[11px] font-mono uppercase text-zinc-400">Questionnaire Control Score</div>
+                    <div id="current-score-display" class="text-xs font-medium text-zinc-300 mt-1">Weighted control responses; not a legal compliance rating.</div>
+                </div>
+            </div>
+
+            <!-- Wizard Questions Form -->
+            <div class="space-y-6">
+                <!-- Section 1: Article 5 Prohibitions -->
+                <div class="p-6 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+                            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                            <span>Section 1: Article 5 Prohibited-Practice Screening</span>
+                        </h3>
+                        <span class="text-[10px] font-mono text-rose-400 bg-rose-950/60 px-2 py-0.5 rounded border border-rose-800/40">Zero Tolerance</span>
+                    </div>
+
+                    <div class="space-y-4 text-xs">
+                        <div class="p-3.5 rounded-lg bg-zinc-950/60 border border-zinc-800/80 flex items-start justify-between gap-4">
+                            <div>
+                                <strong class="text-zinc-200 text-sm">Social Scoring & Trustworthiness Classification</strong>
+                                <p class="text-zinc-400 mt-0.5">Does the AI evaluate or classify natural persons based on social behavior or personality traits leading to disparate treatment?</p>
+                                <span class="text-[10px] font-mono text-zinc-500">Article 5(1)(c)</span>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="art_5_social_scoring" value="NO" data-action="recalculate-assessment" class="accent-emerald-500"><span class="text-zinc-300">NO</span></label>
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="art_5_social_scoring" value="YES" data-action="recalculate-assessment" class="accent-rose-500"><span class="text-rose-400">YES</span></label>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-lg bg-zinc-950/60 border border-zinc-800/80 flex items-start justify-between gap-4">
+                            <div>
+                                <strong class="text-zinc-200 text-sm">Subliminal Manipulation & Deceptive Distortion</strong>
+                                <p class="text-zinc-400 mt-0.5">Does the AI use subliminal audio/visual cues or manipulative techniques to impair conscious decision-making causing psychological harm?</p>
+                                <span class="text-[10px] font-mono text-zinc-500">Article 5(1)(a)</span>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="art_5_subliminal" value="NO" data-action="recalculate-assessment" class="accent-emerald-500"><span class="text-zinc-300">NO</span></label>
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="art_5_subliminal" value="YES" data-action="recalculate-assessment" class="accent-rose-500"><span class="text-rose-400">YES</span></label>
+                            </div>
+                        </div>
+                        <div id="article5-extra-questions" class="space-y-4"></div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Annex III High-Risk Classification -->
+                <div class="p-6 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                            <span>Section 2: Annex III High-Risk Classification</span>
+                        </h3>
+                        <span class="text-[10px] font-mono text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800/40">Article 6 Classification</span>
+                    </div>
+
+                    <div class="space-y-4 text-xs">
+                        <div class="p-3.5 rounded-lg bg-zinc-950/60 border border-zinc-800/80 flex items-start justify-between gap-4">
+                            <div>
+                                <strong class="text-zinc-200 text-sm">Employment, Worker Management & Recruitment (Annex III - 4)</strong>
+                                <p class="text-zinc-400 mt-0.5">Is the AI used to screen job applications, filter resumés, allocate promotions/tasks, or monitor employee behavior?</p>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="annex_3_employment" value="NO" data-action="recalculate-assessment" class="accent-emerald-500"><span class="text-zinc-300">NO</span></label>
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="annex_3_employment" value="YES" data-action="recalculate-assessment" class="accent-amber-500"><span class="text-amber-400">YES</span></label>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-lg bg-zinc-950/60 border border-zinc-800/80 flex items-start justify-between gap-4">
+                            <div>
+                                <strong class="text-zinc-200 text-sm">Creditworthiness & Financial Risk Scoring (Annex III - 5)</strong>
+                                <p class="text-zinc-400 mt-0.5">Is the AI evaluating credit ratings, loan eligibility, or health/life insurance pricing?</p>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="annex_3_credit" value="NO" data-action="recalculate-assessment" class="accent-emerald-500"><span class="text-zinc-300">NO</span></label>
+                                <label class="flex items-center space-x-1 cursor-pointer"><input type="radio" name="annex_3_credit" value="YES" data-action="recalculate-assessment" class="accent-amber-500"><span class="text-amber-400">YES</span></label>
+                            </div>
+                        </div>
+                        <div id="annex3-extra-questions" class="space-y-4"></div>
+                    </div>
+                </div>
+
+                <div class="p-6 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-white uppercase tracking-wider">Section 3: Transparency Scenarios</h3>
+                        <span class="text-[10px] font-mono text-sky-300 bg-sky-950/60 px-2 py-0.5 rounded border border-sky-800/40">Article 50 screening</span>
+                    </div>
+                    <div id="transparency-questions" class="space-y-4 text-xs"></div>
+                    <p class="mt-3 text-[11px] leading-relaxed text-zinc-500">These questions cover selected disclosure scenarios only; they do not determine every Article 50 obligation.</p>
+                </div>
+
+                <!-- Section 4: Selected risk-management controls (Articles 9-15) -->
+                <div class="p-6 rounded-xl bg-zinc-900/90 border border-zinc-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            <span>Section 4: Selected Risk-Management Controls (Articles 9–15)</span>
+                        </h3>
+                        <span class="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/40">Technical Audit</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 9: Risk Management System</strong>
+                            <p class="text-zinc-400 mt-1">Iterative risk identification throughout the AI lifecycle.</p>
+                            <select id="ctrl_art_9" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="YES">Fully Implemented (18 pts)</option>
+                                <option value="PARTIAL">Partially Implemented (9 pts)</option>
+                                <option value="NO">Non-Existent (0 pts)</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 10: Data & Governance Quality</strong>
+                            <p class="text-zinc-400 mt-1">Audits for statistical bias and representative datasets.</p>
+                            <select id="ctrl_art_10" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="YES">Audited & Documented (20 pts)</option>
+                                <option value="PARTIAL">Partially Documented (10 pts)</option>
+                                <option value="NO">Not Audited (0 pts)</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 11: Technical Documentation</strong>
+                            <p class="text-zinc-400 mt-1">Annex IV system and risk documentation is maintained.</p>
+                            <select id="ctrl_art_11" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="NO">Not documented (0 pts)</option>
+                                <option value="PARTIAL">Partially documented</option>
+                                <option value="YES">Complete and maintained</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 12: Record Keeping</strong>
+                            <p class="text-zinc-400 mt-1">Operational events are logged for traceability.</p>
+                            <select id="ctrl_art_12" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="NO">No automated logs (0 pts)</option>
+                                <option value="PARTIAL">Partial event logging</option>
+                                <option value="YES">Automated logs maintained</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 13: Transparency</strong>
+                            <p class="text-zinc-400 mt-1">Deployers receive clear operating guidance.</p>
+                            <select id="ctrl_art_13" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="NO">No guidance (0 pts)</option>
+                                <option value="PARTIAL">Guidance needs work</option>
+                                <option value="YES">Instructions are current</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 14: Human-in-the-Loop Oversight</strong>
+                            <p class="text-zinc-400 mt-1">Ability for humans to intervene, override, or halt.</p>
+                            <select id="ctrl_art_14" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="YES">Mandatory HITL Active (13 pts)</option>
+                                <option value="PARTIAL">Partial Review (6.5 pts)</option>
+                                <option value="NO">Autonomous (0 pts)</option>
+                            </select>
+                        </div>
+
+                        <div class="p-3 rounded-lg bg-zinc-950/60 border border-zinc-800">
+                            <strong class="text-zinc-200">Article 15: Cybersecurity & Robustness</strong>
+                            <p class="text-zinc-400 mt-1">Protection against prompt injections & data poisoning.</p>
+                            <select id="ctrl_art_15" data-action="recalculate-assessment" class="mt-2 w-full bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-zinc-300">
+                                <option value="" selected disabled>Select a status</option>
+                                <option value="YES">Hardened & Tested (10 pts)</option>
+                                <option value="PARTIAL">Basic Guardrails (5 pts)</option>
+                                <option value="NO">Unprotected (0 pts)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Assessment Button -->
+                <div class="flex justify-end space-x-3 pt-2">
+                    <button data-action="switch-view" data-view="overview" class="interactive-btn px-4 py-2 text-xs font-medium rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700">Cancel</button>
+                    <button id="assessment-submit" disabled class="interactive-btn px-6 py-2.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950 flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span>Run assessment & create report</span>
+                    </button>
+                    <p id="assessment-completion-status" class="text-xs text-amber-300" role="status" aria-live="polite">Complete every screening question and control status to generate the report.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VIEW 3: PII & SAFETY GUARDRAILS SCANNER -->
+        <!-- ========================================================================= -->
+        <div id="view-guardrails" class="hidden space-y-6">
+            <div class="border-b border-zinc-800 pb-4">
+                <h2 class="text-xl font-bold text-white">Text safety scan</h2>
+                <p class="text-xs text-zinc-400">Check text against configured PII patterns and prompt-injection phrases. Findings are heuristic, not a full data-protection review.</p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Input Box -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-semibold text-zinc-200">Test Input Payload (Prompt / Training Data)</label>
+                        <button data-action="insert-sample" class="interactive-btn text-[11px] text-emerald-400 hover:underline">Insert Sample Test</button>
+                    </div>
+                    <textarea id="scanner-input" rows="8" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-emerald-500" placeholder="Paste system prompt, synthetic training sample, or customer input here..."></textarea>
+                    <button id="scanner-run-button" class="interactive-btn w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-md">
+                        Scan for PII & Adversarial Injections
+                    </button>
+                </div>
+
+                <!-- Output Box -->
+                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-zinc-200">Scanner Telemetry Analysis</span>
+                        <span id="scan-risk-badge" class="px-2 py-0.5 rounded text-[11px] font-bold bg-zinc-800 text-zinc-400">READY</span>
+                    </div>
+
+                    <div id="scanner-results-area" class="space-y-3 text-xs">
+                        <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 font-mono text-[11px]">
+                            Awaiting scan request. Click "Insert Sample Test" and "Scan" to evaluate.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-reports" class="hidden space-y-6">
+            <div class="flex flex-col gap-3 border-b border-zinc-800 pb-4 sm:flex-row sm:items-end sm:justify-between">
+                <div><h2 class="text-xl font-bold text-white">Reports and review records</h2><p class="text-xs text-zinc-400">Saved assessments for this workspace. Open a printable copy when you need it.</p></div>
+                <button type="button" data-action="start-assessment" class="interactive-btn rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-600">Start an assessment ↗</button>
+            </div>
+            <div id="report-list" class="space-y-3" aria-live="polite"><p class="text-sm text-zinc-400">Loading workspace reports…</p></div>
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VIEW: WORKSPACE HASH-CHAINED AUDIT TRAIL -->
+        <!-- ========================================================================= -->
+        <div id="view-audit" class="hidden space-y-6">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
+                <div>
+                <h2 class="text-xl font-bold text-white">Hash-chained Audit Trail</h2>
+                <p class="text-xs text-zinc-400">Workspace events linked with SHA-256 digests; this is not a SOC 2 certification.</p>
+                </div>
+                <button data-action="verify-audit" class="interactive-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white flex items-center space-x-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    <span>Verify Cryptographic Integrity</span>
+                </button>
+            </div>
+
+            <!-- Integrity Banner -->
+            <div id="audit-integrity-banner" class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-800/60 flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <div class="w-8 h-8 rounded-full bg-emerald-900/60 text-emerald-400 flex items-center justify-center font-bold">✓</div>
+                    <div>
+                        <div class="text-xs font-bold text-emerald-300 uppercase tracking-wide">Integrity status from API</div>
+                        <div class="text-xs text-zinc-400">Verify the persistent, workspace-scoped event chain.</div>
+                    </div>
+                </div>
+                <span class="text-[11px] font-mono text-zinc-300 bg-zinc-950 px-2 py-1 rounded border border-zinc-800">Not checked</span>
+            </div>
+
+            <!-- Logs Table -->
+            <div class="rounded-xl bg-zinc-900/90 border border-zinc-800 overflow-hidden">
+                <table class="w-full text-left text-xs font-mono">
+                    <thead class="bg-zinc-950/70 text-zinc-400 text-[10px] uppercase">
+                        <tr>
+                            <th class="py-3 px-4">Timestamp (UTC)</th>
+                            <th class="py-3 px-4">Actor</th>
+                            <th class="py-3 px-4">Action</th>
+                            <th class="py-3 px-4">Resource</th>
+                            <th class="py-3 px-4">Chained Hash Digest</th>
+                        </tr>
+                    </thead>
+                    <tbody id="audit-table-body" class="divide-y divide-zinc-800/60 text-zinc-300">
+                        <!-- Populated dynamically via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ========================================================================= -->
+        <!-- VIEW 5: MODEL INVENTORY (FULL VIEW) -->
+        <!-- ========================================================================= -->
+        <div id="view-inventory" class="hidden space-y-6">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
+                <div>
+                    <h2 class="text-xl font-bold text-white">AI system registry</h2>
+                    <p class="text-xs text-zinc-400">Records saved to your workspace.</p>
+                </div>
+                <button data-action="open-model" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center space-x-1.5">
+                    <span>+ Catalog New System</span>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="inventory-cards-grid">
+                <!-- Dynamically rendered -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Model Catalog Modal -->
+    <div id="model-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="model-modal-title">
+        <form id="model-form" data-action="save-model" class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-2xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
+                <div><h3 id="model-modal-title" class="text-lg font-bold text-white">Catalog an AI system</h3><p class="text-xs text-zinc-400 mt-1">This record is private to your workspace.</p></div>
+                <button type="button" data-action="close-model" class="interactive-btn text-zinc-400 hover:text-white text-lg font-bold" aria-label="Close">✕</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <label class="space-y-1.5"><span class="text-zinc-300">System name *</span><input name="name" required maxlength="120" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. Support assistant"></label>
+                <label class="space-y-1.5"><span class="text-zinc-300">Provider *</span><input name="provider" required maxlength="80" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. OpenAI"></label>
+                <label class="space-y-1.5"><span class="text-zinc-300">Model version</span><input name="base_model_version" maxlength="80" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. model-v1"></label>
+                <label class="space-y-1.5"><span class="text-zinc-300">Deployment</span><select name="deployment_type" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"><option value="cloud_api">Cloud API</option><option value="self_hosted">Self-hosted</option><option value="edge">Edge</option><option value="hybrid">Hybrid</option></select></label>
+                <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Data classification</span><select name="data_classification" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"><option value="public">Public</option><option value="internal" selected>Internal</option><option value="confidential">Confidential</option><option value="pii_regulated">PII regulated</option></select></label>
+                <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Business purpose *</span><textarea name="business_purpose" required maxlength="1000" rows="3" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="Describe the system's intended use"></textarea></label>
+            </div>
+            <div class="flex justify-end gap-2"><button type="button" data-action="close-model" class="interactive-btn px-4 py-2 text-xs rounded-lg bg-zinc-800 text-zinc-300">Cancel</button><button id="model-save-button" type="submit" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white">Save system</button></div>
+        </form>
+    </div>
+
+    <!-- Pricing Modal -->
+    <div id="pricing-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="pricing-modal-title" aria-describedby="plan-sync-status" class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-4xl w-full p-6 sm:p-8 space-y-6 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
+                <div>
+                    <h3 id="pricing-modal-title" class="text-xl font-bold text-white">Choose a path for your workspace</h3>
+                    <p id="plan-sync-status" class="text-xs text-zinc-400">Loading plan catalogue…</p>
+                </div>
+                <button data-action="close-pricing" class="interactive-btn text-zinc-400 hover:text-white text-lg font-bold">✕</button>
+            </div>
+
+            <div id="pricing-plan-grid" class="grid grid-cols-1 md:grid-cols-3 gap-5" aria-live="polite"><p class="text-sm text-zinc-400">Loading the workspace plans…</p></div>
+        </div>
+    </div>
+
+    <div id="sales-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="sales-modal-title">
+        <form id="sales-form" class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-4 border-b border-zinc-800 pb-4"><div><span class="text-[10px] font-mono tracking-[.15em] text-emerald-300">COMPLYGUARD / WALKTHROUGH</span><h2 id="sales-modal-title" class="text-xl font-semibold text-white mt-1">Tell us what you are reviewing.</h2><p class="text-xs text-zinc-400 mt-1">Your request is saved securely. Email follow-up requires the deployment mail settings.</p></div><button type="button" data-action="close-sales" class="text-zinc-400 hover:text-white" aria-label="Close">✕</button></div>
+            <label class="sales-field">Your name<input name="name" autocomplete="name" required maxlength="120" /></label>
+            <label class="sales-field">Work email<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
+            <label class="sales-field">Company<input name="company" autocomplete="organization" required maxlength="120" /></label>
+            <label class="sales-field">What would you like to review?<textarea name="interest" rows="3" maxlength="1500" placeholder="A rough outline is enough."></textarea></label>
+            <label class="sales-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
+            <label class="sales-consent"><input name="consent" type="checkbox" required /><span>I agree that ComplyGuard may use these details to respond to this request. See the <a data-legal="privacy" href="/privacy.html">privacy notice</a>.</span></label>
+            <div class="flex items-center justify-between gap-3"><button type="button" data-action="close-sales" class="text-xs text-zinc-400 hover:text-white">Cancel</button><button id="sales-submit" type="submit" class="interactive-btn rounded-md bg-emerald-700 hover:bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white">Request a walkthrough <span aria-hidden="true">↗</span></button></div>
+        </form>
+    </div>
+
+    <div id="account-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+        <section class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-4 border-b border-zinc-800 pb-4"><div><span class="text-[10px] font-mono tracking-[.14em] text-emerald-300">WORKSPACE / ACCOUNT</span><h2 id="account-modal-title" class="text-xl font-semibold text-white mt-1">Your account and data.</h2></div><button type="button" data-action="close-account" class="text-zinc-400 hover:text-white" aria-label="Close">✕</button></div>
+            <dl class="account-facts"><div><dt>Account</dt><dd id="account-email-value">—</dd></div><div><dt>Workspace</dt><dd id="account-workspace-value">—</dd></div><div><dt>Plan state</dt><dd id="account-plan-value">—</dd></div></dl>
+            <p class="text-xs text-zinc-400 leading-relaxed">Model records, assessments, reports and audit events are stored in this workspace. You can request a copy or close the workspace below. Closing permanently removes this workspace’s database records.</p>
+            <button type="button" id="manage-billing-button" hidden class="interactive-btn rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-700">Manage subscription ↗</button>
+            <form id="delete-workspace-form" class="delete-workspace-form">
+                <h3>Close this workspace</h3>
+                <label>Current password<input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+                <label>Type <strong id="delete-workspace-name">your workspace name</strong> to confirm<input name="confirmation" required autocomplete="off" /></label>
+                <button type="submit">Delete workspace and stored records</button>
+                <p id="account-delete-status" role="status" aria-live="polite"></p>
+            </form>
+            <div class="flex items-center justify-between"><button type="button" data-action="export-data" class="text-xs text-amber-100 hover:text-white underline underline-offset-4">Download workspace data</button><button type="button" data-action="close-account" class="text-xs text-zinc-400">Close</button></div>
+        </section>
+    </div>
+
+    <!-- Assessment Dossier Modal -->
+    <div id="dossier-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-3xl w-full p-6 sm:p-8 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div>
+                    <h3 class="text-lg font-bold text-white">AI Governance Assessment Dossier</h3>
+                    <p class="text-xs text-zinc-400" id="dossier-report-number">No assessment generated</p>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button data-action="print-dossier" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white">Open printable report</button>
+                    <button data-action="close-dossier" class="interactive-btn text-zinc-400 hover:text-white text-lg font-bold">✕</button>
+                </div>
+            </div>
+
+            <div id="dossier-modal-content" class="space-y-4 text-xs text-zinc-300">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+    </div>
+
+    <div id="app-toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs text-zinc-100 shadow-xl"></div>
+
+    <script src="app.js?v=20261113.10" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,150 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: complyguard-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-complyguard}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set a strong PostgreSQL administrator password in .env}
+      COMPLYGUARD_DB_APP_PASSWORD: ${COMPLYGUARD_DB_APP_PASSWORD:?Set a separate runtime-role password in .env}
+      COMPLYGUARD_DB_BACKUP_PASSWORD: ${COMPLYGUARD_DB_BACKUP_PASSWORD:?Set a separate read-only backup-role password in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./01-create-app-role.sh:/docker-entrypoint-initdb.d/01-create-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - complyguard-network
+
+  database-migration:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    container_name: complyguard-db-migration
+    restart: "no"
+    environment:
+      COMPLYGUARD_DATABASE_MIGRATION_URL: ${COMPLYGUARD_DATABASE_MIGRATION_URL:?Set the administrator migration URL in .env}
+    command: ["python3", "-m", "app.db.migrate_postgres"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - complyguard-network
+
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    container_name: complyguard-backend
+    restart: unless-stopped
+    expose:
+      - "8000"
+    environment:
+      PORT: "8000"
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      COMPLYGUARD_SECRET_KEY: ${COMPLYGUARD_SECRET_KEY:?Set a unique COMPLYGUARD_SECRET_KEY in .env}
+      COMPLYGUARD_DATABASE_URL: ${COMPLYGUARD_DATABASE_URL:?Set the non-owner application URL in .env}
+      COMPLYGUARD_DB_PATH: /app/data/complyguard.sqlite3
+      COMPLYGUARD_BACKUP_DIR: /app/backups
+      COMPLYGUARD_PUBLIC_URL: ${COMPLYGUARD_PUBLIC_URL:?Set your public HTTPS URL in .env}
+      COMPLYGUARD_ALLOWED_ORIGINS: ${COMPLYGUARD_ALLOWED_ORIGINS:-}
+      COMPLYGUARD_REQUIRE_EMAIL_VERIFICATION: ${COMPLYGUARD_REQUIRE_EMAIL_VERIFICATION:-true}
+      COMPLYGUARD_SMTP_HOST: ${COMPLYGUARD_SMTP_HOST:-}
+      COMPLYGUARD_SMTP_PORT: ${COMPLYGUARD_SMTP_PORT:-587}
+      COMPLYGUARD_SMTP_USERNAME: ${COMPLYGUARD_SMTP_USERNAME:-}
+      COMPLYGUARD_SMTP_PASSWORD: ${COMPLYGUARD_SMTP_PASSWORD:-}
+      COMPLYGUARD_FROM_EMAIL: ${COMPLYGUARD_FROM_EMAIL:-}
+      COMPLYGUARD_SALES_EMAIL: ${COMPLYGUARD_SALES_EMAIL:-}
+      COMPLYGUARD_ADMIN_EMAILS: ${COMPLYGUARD_ADMIN_EMAILS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      COMPLYGUARD_STRIPE_PRICE_STARTER_MONTHLY: ${COMPLYGUARD_STRIPE_PRICE_STARTER_MONTHLY:-}
+      COMPLYGUARD_STRIPE_PRICE_STARTER_ANNUAL: ${COMPLYGUARD_STRIPE_PRICE_STARTER_ANNUAL:-}
+      COMPLYGUARD_STRIPE_PRICE_PROFESSIONAL_MONTHLY: ${COMPLYGUARD_STRIPE_PRICE_PROFESSIONAL_MONTHLY:-}
+      COMPLYGUARD_STRIPE_PRICE_PROFESSIONAL_ANNUAL: ${COMPLYGUARD_STRIPE_PRICE_PROFESSIONAL_ANNUAL:-}
+      COMPLYGUARD_STRIPE_PRICE_ENTERPRISE_MONTHLY: ${COMPLYGUARD_STRIPE_PRICE_ENTERPRISE_MONTHLY:-}
+      COMPLYGUARD_STRIPE_PRICE_ENTERPRISE_ANNUAL: ${COMPLYGUARD_STRIPE_PRICE_ENTERPRISE_ANNUAL:-}
+    volumes:
+      - backend-data:/app/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-migration:
+        condition: service_completed_successfully
+    networks:
+      - complyguard-network
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+    container_name: complyguard-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    networks:
+      - complyguard-network
+
+  backup:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backup
+    container_name: complyguard-postgres-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-migration:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-complyguard}
+      PGUSER: complyguard_backup
+      PGPASSWORD: ${COMPLYGUARD_DB_BACKUP_PASSWORD:?Set a separate read-only backup-role password in .env}
+      COMPLYGUARD_BACKUP_AGE_RECIPIENT: ${COMPLYGUARD_BACKUP_AGE_RECIPIENT:?Set an age public recipient in .env}
+      COMPLYGUARD_BACKUP_S3_URI: ${COMPLYGUARD_BACKUP_S3_URI:?Set a private off-host S3 bucket URI in .env}
+      COMPLYGUARD_BACKUP_RETENTION_DAYS: ${COMPLYGUARD_BACKUP_RETENTION_DAYS:-30}
+      COMPLYGUARD_BACKUP_INTERVAL_SECONDS: ${COMPLYGUARD_BACKUP_INTERVAL_SECONDS:-86400}
+      AWS_REGION: ${AWS_REGION:?Set the off-host backup region in .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_ENDPOINT_URL_S3: ${AWS_ENDPOINT_URL_S3:-}
+    volumes:
+      - backend-backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /backups/.last-success && find /backups/.last-success -mmin -2880 -print -quit | grep -q ."]
+      interval: 5m
+      timeout: 5s
+      retries: 2
+      start_period: 2m
+    networks:
+      - complyguard-network
+
+networks:
+  complyguard-network:
+    driver: bridge
+
+volumes:
+  backend-data:
+  backend-backups:
+  postgres-data:

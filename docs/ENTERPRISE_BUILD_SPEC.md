@@ -1,0 +1,197 @@
+# ComplyGuard AI — Technical Build Floorplan
+
+**Product direction:** ComplyGuard AI v2.0 — Enterprise Edition
+**Status:** staged build plan; this document does not claim that planned modules exist
+**Architecture:** extend the current product as a modular monolith; split services only when measured scale or isolation needs justify it
+**Current design reference:** existing editorial system in `website/`, `frontend/workspace.css`, and the privacy/terms pages
+
+## 1. Product and design rules
+
+ComplyGuard should connect an AI system to its risk decisions, controls, evidence, assigned work, and review history. Every generated result must show its scope, rule/data version, source, and review limitations. The product supports human review; it must not imply legal advice, regulatory approval, certification, or that an automated scan proves safety.
+
+Preserve one visual identity across marketing, workspace, privacy, terms, and future modules:
+
+| Token | Value | Use |
+|---|---|---|
+| Paper | `#f2f0e9` | Public and document surfaces |
+| Paper light | `#faf9f5` | Cards and forms |
+| Ink | `#1e2a24` | Primary text |
+| Muted | `#69736b` | Supporting text |
+| Forest | `#21372c` | Brand surface and primary action |
+| Forest soft | `#314b3d` | Secondary brand surface |
+| Clay | `#bd5b40` | Editorial emphasis and focus accent |
+| Line | `#d7d5cc` | Quiet borders |
+| Display / body / detail | Instrument Serif / Manrope / IBM Plex Mono | Consistent typographic hierarchy |
+
+The Workspace may retain its dark working canvas, but its paper, forest, clay, ink, type, focus states, spacing, motion, and error patterns must stay within this system. Motion is restrained, purposeful, keyboard-safe, and respects `prefers-reduced-motion`. New sections are added only with working behavior and tests; no decorative fake modules.
+
+### Design workflow
+
+The local Codex skill set includes `design-taste-frontend` for page direction/browser visual review and `emil-design-eng` for interaction, motion, and component polish. They are development aids, not runtime dependencies, and are not included in the application bundle. The exact upstream license/attribution should be checked before copying any skill text or assets; the product UI and source files remain subject to the separate provenance review.
+
+### v2.0 product outcome
+
+ComplyGuard is intended to manage governance work continuously, not stop at producing a scan or report. The primary user journey is:
+
+1. Register an AI system, provider/model version, business owner, purpose, deployment context, and data profile.
+2. Validate missing information and guide the owner through a scoped risk review.
+3. Link the review to versioned, source-backed requirements for the selected regulatory frameworks.
+4. Show missing or expired evidence and request the specific artifacts needed for human review.
+5. Create accountable tasks for owners, reviewers, and approvers, with due dates and status history.
+6. Record model, policy, evidence, and decision changes in the audit trail.
+7. Refresh the assessment and report when relevant inputs or requirements change.
+
+Every step must be tenant-scoped, permission-checked, attributable to a user or system action, and traceable to the exact rule and evidence versions. The scanner remains one optional control in this workflow; it is not the product's organizing principle.
+
+### Cross-cutting product requirements
+
+- **Observability:** structured logs, request IDs, health/readiness probes, latency/error metrics, and alerts. Never log credentials, session tokens, evidence contents, or raw customer prompts.
+- **Data governance:** data classification, tenant access reviews, export/deletion behavior, retention periods, subprocessors, residency, and subject-request handling have named owners and audit evidence.
+- **Disaster recovery:** define RPO/RTO per deployment, encrypt backups, keep a separately controlled off-host copy, and rehearse restore into a clean environment.
+- **Feature flags:** every staged feature can be disabled globally and per tenant; flag changes are permission-checked and audited.
+- **API lifecycle:** all public routes live under `/api/v1`; document request/response contracts, additive change rules, deprecation windows, and compatibility tests.
+- **Regulatory knowledge provenance:** each requirement records framework, jurisdiction, provision, exact edition, official source URL, publication/effective dates, applicability, source owner, author, reviewer, review status, and last verified date. Change proposals are reviewed and versioned; old assessments keep their original rule edition.
+- **Human decision management:** risk acceptance, rejection, and reassessment decisions record the decision-maker, reason, evidence and rule versions used, timestamp, and next review date. No silent overwrite of past decisions.
+
+### Release train
+
+| Release | Scope | Gate |
+|---|---|---|
+| v1.1 | PostgreSQL, secure sessions, tenant RLS | data parity, RLS isolation, restore and security acceptance |
+| v1.2 | MFA, RBAC and enterprise SSO | identity lifecycle and recovery tests |
+| v1.3 | AI inventory and explainable risk | ownership, scope, versions and human overrides |
+| v1.4 | Regulatory intelligence and evidence | source/edition review and evidence access tests |
+| v1.5 | Tasks, decisions, approvals and audit | authorized transitions and complete decision history |
+| v1.6 | Security testing and monitoring | bounded tests, alerts and operations exercises |
+| v1.7 | AI assistant and integrations | permission, citation, abstention and disconnect tests |
+| v2.0 | Enterprise release | all release gates plus legal/security review and three pilots |
+
+Customer interviews run alongside v1.1–v1.4; do not wait for v2.0 to validate demand. Start a pilot only after the secure inventory → risk → source-backed requirement → evidence → task/approval → audit/report journey works in a deployed environment.
+
+### Non-negotiable implementation gates
+
+1. No feature is complete without a real backend path, authorization checks, and regression tests.
+2. No compliance finding is shown without its source, exact rule/data version, scope, and review limits.
+3. No Enterprise capability is advertised before its acceptance tests and evidence are attached to the release record.
+4. Keep a modular monolith while the product and team are small; add a service boundary only for a measured scaling or isolation reason.
+
+## 2. Current verified baseline
+
+- Password registration/sign-in, revocable bearer sessions, minimal role checks, tenant-scoped API, and SQLite persistence are implemented. This is not yet enterprise identity: MFA, passkeys, SSO, full role administration, and cookie-based sessions are not implemented. The browser currently stores its bearer token in `localStorage`; replace this as part of the secure-session phase.
+- The product has an AI-system register, configured questionnaire screening, pattern-based text scanner, printable reports, workspace export/deletion, lead capture, and a chained audit record. This is a focused prototype, not a complete regulatory engine or AI-safety test suite.
+- Earlier Docker/Nginx and browser smoke evidence applies to the prior SQLite deployment configuration. The present workspace adds a PostgreSQL adapter and Compose path; neither Docker nor native PostgreSQL is available in this Windows environment. The latest verification completed 47 backend tests (6 native-database tests skipped) and three Node syntax checks. A separate temporary PGlite smoke passed four adapter/RLS tests and one backup-role test; a synthetic SQLite-to-PostgreSQL copy checked all 12 tables and their row-count/SHA-256 fingerprints, and the restore-finalization SQL executed successfully. These checks do not replace native PostgreSQL 16, Docker/Compose, CI, rollback, remote-upload, or clean-restore acceptance.
+- No public deployment, production credentials, legal review, independent penetration test, off-host recovery rehearsal, customers, or revenue evidence is present. The backup worker supports encrypted S3-compatible delivery and remote digest verification, but deployment-specific bucket/identity/lifecycle settings and a successful restore remain unverified.
+
+## 3. Build sequence and acceptance gates
+
+### Phase 0 — Source and security baseline (P0; in progress)
+
+**Implemented in this workspace:** first-party inline scripts and event handlers are externalized; Nginx `script-src` disallows `unsafe-inline`; backend responses now add security headers; dynamic API-rendered content has source regression checks; JWT base64url decoding rejects non-canonical aliases; 47 backend tests pass locally with 6 server-specific PostgreSQL skips, and CI is configured to run the native database suite.
+
+**Still to build/configure:** run the new one-command verifier and CI; create verifiable Git history and a dependency/asset/ownership inventory; move deployment secrets to an operator-controlled secret store. Keep the backend port private.
+
+**Accept when:** backend tests pass; browser registration and every workspace workflow pass under the stricter CSP; security headers are asserted in tests; no inline event handler or executable inline block remains on served pages; no `.env`, SQLite customer database, or QA data is in version control.
+
+### Phase 1 — Production data and identity (P0)
+
+Deliver this in three separately testable slices so a failed identity rollout cannot corrupt data migrations:
+
+#### Phase 1A — PostgreSQL and tenant isolation
+
+**Implemented in this workspace, pending acceptance:** psycopg pooled PostgreSQL adapter; checksummed versioned schema migrations; a read-only SQLite source copier with row-count and SHA-256 verification; transaction-local `set_config` tenant scope; `ENABLE` + `FORCE ROW LEVEL SECURITY` on tenant-owned tables; runtime checks that reject a superuser, `BYPASSRLS`, table owner, or membership in the narrow authentication helper role; tenant-scoped auth sessions and one-use tokens.
+
+**Still required for Phase 1A acceptance:** run migrations and RLS integration tests against native PostgreSQL; migrate a disposable production-shaped SQLite copy and verify a rollback rehearsal; build and run the Docker Compose stack; configure the S3-compatible bucket, workload identity and lifecycle policy; monitor backup health; complete the encrypted off-host restore rehearsal. The database is not switched on in a live deployment.
+
+**Accept when:** production-shaped data migrates with matching row counts and integrity checks; migration and rollback have been rehearsed from a clean snapshot; pooled connections cannot retain a prior tenant context; cross-tenant reads/writes fail at both API and database layers; restore passes into a clean environment.
+
+#### Phase 1B — MFA and secure sessions
+
+**Build:** replace browser `localStorage` bearer storage with rotated `HttpOnly`, `Secure`, `SameSite` cookies; CSRF defenses; optional authenticator-app TOTP and WebAuthn/passkeys; one-use recovery codes; MFA enrollment/removal and recovery policy; step-up authentication for sensitive actions; login throttling and abuse monitoring.
+
+**Accept when:** cookie flags and rotation are asserted; CSRF, replay, recovery-code reuse, MFA bypass, lost-device recovery, and session revocation cases are tested; high-risk owner actions require fresh authentication; unauthenticated and cross-tenant requests remain denied.
+
+#### Phase 1C — Enterprise SSO and organization access
+
+**Build:** organization membership, invitations, and explicit RBAC; OIDC SSO for Google Workspace and Microsoft Entra ID first, with SAML 2.0 for enterprise IdPs; verified-domain ownership and per-organization IdP configuration; just-in-time provisioning and deprovisioning; SCIM only after the OIDC/SAML membership model is stable; audited owner/admin changes.
+
+**Accept when:** issuer, audience, signature, nonce/state, redirect URI, domain-to-tenant binding, disabled-user, IdP outage, and provisioning/deprovisioning cases are tested; users cannot self-assign roles or join an organization by email-domain guess; organization membership and permission changes are auditable.
+
+#### Phase 1D — Production operations and review
+
+**Build:** TLS/WAF, monitoring, incident response, encrypted off-host backups, retention controls, and an independent security review.
+
+**Accept when:** production startup fails closed on insecure configuration; restore, alerting, and incident exercises pass; the reviewer has no unresolved critical/high findings or the owner has documented and accepted each remaining risk.
+
+**Accept when:** parallel isolation tests pass at API and database layers; wrong-tenant reads/writes are denied; expired/revoked sessions fail; CSRF and rate-limit tests pass; migration preserves record counts and hashes; restore works into a clean environment; production startup fails closed on insecure configuration.
+
+### Phase 2 — AI inventory and lifecycle
+
+**Build:** organization AI inventory and model registry; provider/model/version records; vendor management; owner and department; purpose, data sources and sensitivity, deployment context, human oversight, lifecycle state and change history; policy references; and structured system documentation.
+
+**Accept when:** every field is tenant-scoped, role-checked, validated, audited, exportable, deletable, and covered by API/UI tests. Existing system records migrate without silently losing fields.
+
+### Phase 3 — Explainable risk management
+
+**Build:** versioned, explicit scoring inputs for intended purpose, data sensitivity, affected people, human oversight, deployment context, capabilities, harm, and security exposure; four clearly labelled internal risk bands; findings, mitigation actions, risk acceptance authority, and time/history views.
+
+**Accept when:** each score has a reproducible explanation and engine version; human overrides require identity, reason, and audit event; no band is presented as a legal determination.
+
+### Phase 4 — Regulatory intelligence
+
+**Build:** separate requirement sets and assessments for the EU AI Act, ISO/IEC 42001, NIST AI RMF, and GDPR; authoritative source URL, jurisdiction, provision identifier, publication/effective dates, source snapshot, version, applicability, and review state; change detection creates a human-reviewed candidate update rather than silently changing a live rule.
+
+**Accept when:** each requirement is traceable to an authoritative source and exact edition; framework assessments are not copied from a single questionnaire; updates are diffable, testable, rollbackable, and reviewed by a qualified subject-matter owner. The rule set remains explicitly partial until counsel validates its coverage.
+
+### Phase 5 — Evidence and approval
+
+**Build:** tenant-private object storage, evidence metadata/versioning, links to systems and requirements, uploader/owner, expiry, approval state, retention/deletion, and coverage reporting. Upload processing needs strict size limits, extension and MIME/signature checks, malware scanning, random object keys, access-controlled download, and audit events.
+
+**Accept when:** unauthorised cross-tenant download is impossible; rejected/oversized/malicious file cases are tested; evidence versions and deletion are auditable; backup/retention behavior is documented. Do not accept executable or active-content formats by default.
+
+### Phase 6 — Tasks and workflows
+
+**Build:** create tasks from findings, assignee and due dates, priority, comments, evidence links, status transitions, reminders, and approvals with separation of duties.
+
+**Accept when:** every transition is authorized and audited; tenant and project boundaries hold; notifications are idempotent and can be disabled; overdue and assigned views match stored data.
+
+### Phase 7 — Security testing and monitoring
+
+**Build:** bounded, opt-in tests for privacy, prompt-injection robustness, bias/performance evidence supplied by the customer, and human-oversight checks; store test scope, inputs/outputs policy, model/version, limits, findings, and reviewer. Add consent-based monitoring with explicit scope, configurable alerts, and a clear disconnect path.
+
+**Accept when:** the module never describes a finite test as proof of safety; test reproducibility and data minimization are checked; rate/cost bounds and cancellation work; results link to exact model and test version.
+
+### Phase 8 — Integrations and assistant
+
+**Build:** individually permissioned connectors for OpenAI, Azure AI, AWS Bedrock, Google Vertex AI, document sources, and selected ticketing/chat/Git systems; scoped OAuth/API credentials in secrets storage; event replay and disconnect controls. Add a retrieval assistant only over approved customer evidence and versioned regulatory sources, with citations, source edition, abstention, and human review.
+
+**Accept when:** least-privilege and revocation tests pass; no cross-tenant retrieval is possible; citations resolve to the text shown; unsupported answers abstain; vendor outages, rate limits, and deletion are tested. No connector is advertised before a real sandbox integration test.
+
+### Phase 9 — Commercial release and transfer
+
+**Build:** production subscription usage metering, invoices/receipts, cancellation and upgrade/downgrade behavior, tax and billing terms; accessible enterprise dashboard; operator/support/legal pages; CI/CD, observability, alerting, support playbook, and backup SLO. Recruit three distinct pilot organizations and onboard them through the complete system-to-evidence-to-task-to-report journey.
+
+**Accept when:** Stripe test and live checks are performed by the legal operator; HTTPS and email are verified on the actual domain; independent security and legal reviews are recorded; restore, accessibility, browser, load, and incident exercises pass; source ownership and third-party licenses are documented; each of the three pilots completes the core workflow and provides documented feedback with consent; any sale price is supported by attributable evidence.
+
+## 4. Test gates for every change
+
+1. Backend unit and API tests, including invalid input, authorization, tenant boundary, and data deletion.
+2. Browser flow tests for the customer path affected by the change at narrow mobile, tablet, and desktop sizes; keyboard and reduced-motion checks for UI changes.
+3. Database migration/rollback and backup/restore checks for schema or persistence changes.
+4. Security checks for CSP, HTML escaping, sessions, rate limiting, file handling, secrets, and dependency changes as relevant.
+5. Docker build, Compose configuration, Nginx syntax, health checks, public/API routing, and a non-production smoke run before a release candidate.
+
+Passing local tests does not replace an external penetration test, legal review, provider onboarding, production operations, or real customer evidence.
+
+## 5. v2.0 Enterprise Edition release gate
+
+The current repository is an MVP prototype and does not pass this gate. Do not label the product “Enterprise Ready” or imply that all listed capabilities are implemented until evidence for every gate is attached to the release record.
+
+- **Production foundation:** PostgreSQL is serving the deployed product; the SQLite migration and rollback are rehearsed; RLS and tenant-isolation tests pass; encrypted off-host backups restore successfully.
+- **Identity:** secure cookie sessions and CSRF controls replace browser `localStorage` tokens; MFA recovery paths pass; Google Workspace and Microsoft Entra OIDC, SAML, and RBAC have tested onboarding and offboarding paths.
+- **Continuous governance:** the full inventory → risk review → versioned requirements → evidence → tasks/approvals → audit history → refreshed report flow works end to end.
+- **Regulatory quality:** each framework has its own versioned requirement set with authoritative references, effective dates, review ownership, change history, and documented scope limits.
+- **Evidence and AI assistance:** access-controlled evidence lifecycle works; the RAG assistant cites approved, versioned sources and abstains when support is missing.
+- **Operations and integrations:** security checks, monitoring, incident response, provider/document integrations, and billing have successful sandbox and failure-path evidence.
+- **Independent and customer validation:** legal and independent security reviews are recorded; three real pilot organizations complete the workflow; product ownership, dependencies, and third-party rights are documented.
+
+Until then, describe the product by its verified MVP scope and call the rest a roadmap. The $30,000+ sale target remains unvalidated without attributable demand, customer, or revenue evidence.

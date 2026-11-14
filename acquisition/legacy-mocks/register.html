@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Create Account — ComplyGuard AI</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --accent: #00e5a0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #050508; color: #f0f0f8; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
+    a { text-decoration: none; }
+    .glass { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); backdrop-filter: blur(16px); }
+    .btn-primary { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:13px; background:#00e5a0; color:#050508; font-weight:700; font-size:14px; border-radius:10px; border:none; cursor:pointer; transition:transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out); font-family:'Inter',sans-serif; }
+    .btn-primary:hover { box-shadow:0 0 24px rgba(0,229,160,0.4); transform:translateY(-1px); }
+    .btn-primary:active { transform:scale(0.97); }
+    .btn-primary:disabled { opacity:0.5; cursor:not-allowed; transform:none; }
+    .btn-secondary { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:12px; background:rgba(255,255,255,0.05); color:#f0f0f8; font-weight:600; font-size:14px; border:1px solid rgba(255,255,255,0.1); border-radius:10px; cursor:pointer; transition:all 160ms var(--ease-out); font-family:'Inter',sans-serif; }
+    .btn-secondary:hover { background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.18); }
+    .btn-secondary:active { transform:scale(0.97); }
+    .btn-google { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:12px; background:rgba(255,255,255,0.05); color:#f0f0f8; font-weight:600; font-size:14px; border:1px solid rgba(255,255,255,0.1); border-radius:10px; cursor:pointer; transition:all 160ms var(--ease-out); font-family:'Inter',sans-serif; }
+    .btn-google:hover { background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.18); transform:translateY(-1px); }
+    .btn-google:active { transform:scale(0.97); }
+    input, select { width:100%; padding:12px 14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); border-radius:10px; color:#f0f0f8; font-family:'Inter',sans-serif; font-size:14px; transition:border-color 160ms, box-shadow 160ms; outline:none; -webkit-appearance:none; appearance:none; }
+    input:focus, select:focus { border-color:rgba(0,229,160,0.5); box-shadow:0 0 0 3px rgba(0,229,160,0.1); }
+    input::placeholder { color:#6b6b80; }
+    select option { background:#0f0f1a; color:#f0f0f8; }
+    .input-error { border-color: rgba(248,113,113,0.5) !important; box-shadow: 0 0 0 3px rgba(248,113,113,0.1) !important; }
+    .error-msg { display:none; color:#f87171; font-size:12px; margin-top:4px; }
+    .error-msg.show { display:block; }
+    .input-wrap { position:relative; }
+    .select-wrap { position:relative; }
+    .select-wrap::after { content:''; position:absolute; right:14px; top:50%; transform:translateY(-50%); width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent; border-top:5px solid #6b6b80; pointer-events:none; }
+    @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(20px) scale(0.95)} to{opacity:1;transform:translateY(0) scale(1)} }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .fade-up { animation: fadeUp 500ms var(--ease-out) both; }
+    .fade-up-1 { animation: fadeUp 500ms var(--ease-out) 60ms both; }
+    .fade-up-2 { animation: fadeUp 500ms var(--ease-out) 120ms both; }
+    .fade-up-3 { animation: fadeUp 500ms var(--ease-out) 180ms both; }
+    .fade-up-4 { animation: fadeUp 500ms var(--ease-out) 240ms both; }
+    .grid-mesh { background-image:linear-gradient(rgba(0,229,160,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,160,0.03) 1px,transparent 1px); background-size:50px 50px; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* ---- Stepper ---- */
+    .stepper { display:flex; align-items:center; justify-content:center; gap:0; }
+    .step-node { display:flex; flex-direction:column; align-items:center; gap:6px; }
+    .step-circle { width:32px; height:32px; border-radius:50%; border:2px solid rgba(255,255,255,0.1); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#6b6b80; transition:all 300ms var(--ease-out); background:rgba(255,255,255,0.03); }
+    .step-circle.active { border-color:#00e5a0; color:#00e5a0; box-shadow:0 0 16px rgba(0,229,160,0.3); background:rgba(0,229,160,0.08); }
+    .step-circle.done { border-color:#00e5a0; background:#00e5a0; color:#050508; }
+    .step-label { font-size:10px; font-weight:500; color:#6b6b80; white-space:nowrap; transition:color 300ms; }
+    .step-label.active { color:#00e5a0; }
+    .step-label.done { color:#00e5a0; }
+    .step-connector { width:48px; height:2px; background:rgba(255,255,255,0.1); margin-bottom:16px; transition:background 300ms var(--ease-out); }
+    .step-connector.done { background:#00e5a0; }
+
+    /* ---- Step Panels ---- */
+    .step-panel { display:none; }
+    .step-panel.active { display:block; }
+
+    /* ---- Plan Cards ---- */
+    .plan-card { background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:20px; cursor:pointer; transition:all 220ms var(--ease-out); position:relative; }
+    .plan-card:hover { background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.15); transform:translateY(-2px); }
+    .plan-card.selected { border-color:#00e5a0; background:rgba(0,229,160,0.06); box-shadow:0 0 24px rgba(0,229,160,0.12); }
+    .plan-card.selected .plan-radio { background:#00e5a0; border-color:#00e5a0; }
+    .plan-card.selected .plan-radio::after { opacity:1; }
+    .plan-radio { width:18px; height:18px; border-radius:50%; border:2px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.03); position:relative; flex-shrink:0; transition:all 220ms; }
+    .plan-radio::after { content:''; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:8px; height:8px; border-radius:50%; background:#050508; opacity:0; transition:opacity 220ms; }
+    .plan-price { font-size:22px; font-weight:800; color:#f0f0f8; letter-spacing:-0.03em; }
+    .plan-period { font-size:12px; font-weight:400; color:#6b6b80; }
+    .plan-feature { display:flex; align-items:center; gap:8px; font-size:12px; color:#9898a8; }
+    .plan-feature svg { flex-shrink:0; color:#00e5a0; }
+    .popular-badge { position:absolute; top:-10px; left:50%; transform:translateX(-50%); background:#00e5a0; color:#050508; font-size:10px; font-weight:700; padding:3px 10px; border-radius:20px; white-space:nowrap; letter-spacing:0.05em; text-transform:uppercase; }
+    .label-text { font-size:12px; font-weight:500; color:#9898a8; }
+  </style>
+</head>
+<body class="min-h-screen grid lg:grid-cols-2">
+
+  <!-- Left: Branding Panel -->
+  <div class="hidden lg:flex flex-col justify-between p-12 grid-mesh relative overflow-hidden" style="background:#07070f;">
+    <div class="absolute inset-0" style="background:radial-gradient(ellipse 60% 60% at 20% 50%, rgba(0,229,160,0.06) 0%, transparent 70%);"></div>
+
+    <!-- Logo -->
+    <a href="index.html" class="relative flex items-center gap-3" style="text-decoration:none;">
+      <div class="w-10 h-10 rounded-xl bg-[#00e5a0] flex items-center justify-center font-black text-[#050508] text-base shadow-lg" style="box-shadow:0 0 20px rgba(0,229,160,0.4);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#050508" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L4 6v6c0 5.25 3.5 10.15 8 11.35C16.5 22.15 20 17.25 20 12V6l-8-4z"/>
+        </svg>
+      </div>
+      <span class="font-bold text-xl text-white">ComplyGuard <span class="text-[#00e5a0]">AI</span></span>
+    </a>
+
+    <!-- Center Feature Visual -->
+    <div class="relative flex flex-col items-start space-y-6 max-w-sm" style="animation:float 5s ease-in-out infinite;">
+      <!-- Mini compliance card -->
+      <div class="glass rounded-2xl p-6 w-full" style="box-shadow:0 0 40px rgba(0,229,160,0.1);">
+        <div class="flex items-center justify-between mb-5">
+          <div>
+            <div class="text-xs text-[#6b6b80] mono uppercase tracking-widest">Compliance Score</div>
+            <div class="text-3xl font-black text-white mt-1">84.5<span class="text-base text-[#6b6b80] font-normal">/100</span></div>
+          </div>
+          <div class="text-xs font-bold text-[#00e5a0] px-3 py-1.5 rounded-full" style="background:rgba(0,229,160,0.1); border:1px solid rgba(0,229,160,0.2);">AAA Grade</div>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">EU AI Act</span><span class="text-white font-bold">84.5%</span></div>
+            <div class="h-1.5 rounded-full" style="background:rgba(255,255,255,0.05)"><div class="h-full rounded-full" style="width:84.5%;background:#3b82f6"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">ISO 42001</span><span class="text-white font-bold">79.4%</span></div>
+            <div class="h-1.5 rounded-full" style="background:rgba(255,255,255,0.05)"><div class="h-full rounded-full" style="width:79.4%;background:#00e5a0"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1"><span class="text-[#9898a8]">NIST AI RMF</span><span class="text-white font-bold">82.8%</span></div>
+            <div class="h-1.5 rounded-full" style="background:rgba(255,255,255,0.05)"><div class="h-full rounded-full" style="width:82.8%;background:#a855f7"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating badge -->
+      <div class="glass rounded-xl px-4 py-3 text-xs" style="animation:float 4s ease-in-out 1.5s infinite;">
+        <div class="text-[#00e5a0] font-bold">✓ SOC 2 Audit Chain: PRISTINE</div>
+        <div class="text-[#6b6b80] mono mt-0.5">SHA-256 · 0 mutations</div>
+      </div>
+
+      <p class="text-sm text-[#6b6b80] leading-relaxed">"ComplyGuard AI reduced our EU AI Act audit timeline from 4 months to 11 days. The cryptographic audit trail alone saved us from a €2.1M fine."</p>
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#3b82f6,#a855f7)">ER</div>
+        <div>
+          <div class="text-sm font-semibold text-white">Dr. Elena Rostova</div>
+          <div class="text-xs text-[#6b6b80]">Chief AI Ethics Officer, Novartis</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom regulatory badges -->
+    <div class="relative flex flex-wrap gap-2">
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">EU AI Act 2024</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">ISO/IEC 42001</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">SOC 2 Type II</span>
+      <span class="text-xs glass px-3 py-1.5 rounded-full text-[#9898a8]">GDPR Art. 22</span>
+    </div>
+  </div>
+
+  <!-- Right: Registration Panel -->
+  <div class="flex flex-col items-center justify-center min-h-screen p-6 sm:p-10 overflow-y-auto">
+
+    <!-- Mobile logo -->
+    <a href="index.html" class="lg:hidden mb-6 flex items-center gap-3" style="text-decoration:none;">
+      <div class="w-9 h-9 rounded-xl bg-[#00e5a0] flex items-center justify-center font-black text-[#050508] text-sm">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#050508" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L4 6v6c0 5.25 3.5 10.15 8 11.35C16.5 22.15 20 17.25 20 12V6l-8-4z"/>
+        </svg>
+      </div>
+      <span class="font-bold text-lg text-white">ComplyGuard <span class="text-[#00e5a0]">AI</span></span>
+    </a>
+
+    <div class="w-full" style="max-width:420px;">
+
+      <!-- Header -->
+      <div class="fade-up text-center mb-6">
+        <h1 class="text-2xl font-black tracking-tight text-white" style="letter-spacing:-0.03em;">Create your account</h1>
+        <p class="text-sm text-[#8888aa] mt-1">Join 500+ enterprises achieving AI Act compliance</p>
+      </div>
+
+      <!-- Google SSO -->
+      <div class="fade-up-1 mb-5">
+        <button class="btn-google" onclick="handleGoogleSignup()">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          Continue with Google
+        </button>
+      </div>
+
+      <!-- Divider -->
+      <div class="fade-up-2 flex items-center gap-4 mb-5">
+        <div class="flex-1 h-px" style="background:rgba(255,255,255,0.08)"></div>
+        <span class="text-xs text-[#4a4a60]">or register with email</span>
+        <div class="flex-1 h-px" style="background:rgba(255,255,255,0.08)"></div>
+      </div>
+
+      <!-- Stepper -->
+      <div class="fade-up-2 mb-6">
+        <div class="stepper">
+          <div class="step-node">
+            <div class="step-circle active" id="circle-1">1</div>
+            <div class="step-label active" id="label-1">Account</div>
+          </div>
+          <div class="step-connector" id="connector-1"></div>
+          <div class="step-node">
+            <div class="step-circle" id="circle-2">2</div>
+            <div class="step-label" id="label-2">Company</div>
+          </div>
+          <div class="step-connector" id="connector-2"></div>
+          <div class="step-node">
+            <div class="step-circle" id="circle-3">3</div>
+            <div class="step-label" id="label-3">Plan</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== STEP 1: Account Details ===== -->
+      <div class="step-panel active fade-up-3" id="step-1">
+        <div class="text-center mb-5">
+          <div class="text-xs mono text-[#6b6b80] uppercase tracking-widest mb-1">Step 1 of 3</div>
+          <div class="text-base font-semibold text-white">Account Details</div>
+        </div>
+        <div class="space-y-4">
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="full-name">Full Name</label>
+            <input type="text" id="full-name" placeholder="Jane Smith" autocomplete="name"/>
+            <div class="error-msg" id="err-full-name">Please enter your full name.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="work-email">Work Email</label>
+            <input type="email" id="work-email" placeholder="you@company.com" autocomplete="email"/>
+            <div class="error-msg" id="err-work-email">Please enter a valid work email.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="password">Password</label>
+            <div class="input-wrap">
+              <input type="password" id="password" placeholder="Min. 8 characters" autocomplete="new-password" style="padding-right:44px;"/>
+              <button type="button" onclick="togglePwd('password','eye-1')" class="absolute right-3 top-1/2 -translate-y-1/2 p-1" style="background:none;border:none;cursor:pointer;color:#6b6b80;">
+                <svg id="eye-1" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <!-- Password strength -->
+            <div id="pwd-strength-bar" class="flex gap-1 mt-1" style="display:none!important;">
+              <div class="h-1 flex-1 rounded-full" style="background:rgba(255,255,255,0.08)" id="pbar-1"></div>
+              <div class="h-1 flex-1 rounded-full" style="background:rgba(255,255,255,0.08)" id="pbar-2"></div>
+              <div class="h-1 flex-1 rounded-full" style="background:rgba(255,255,255,0.08)" id="pbar-3"></div>
+              <div class="h-1 flex-1 rounded-full" style="background:rgba(255,255,255,0.08)" id="pbar-4"></div>
+            </div>
+            <div class="error-msg" id="err-password">Password must be at least 8 characters.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="confirm-password">Confirm Password</label>
+            <div class="input-wrap">
+              <input type="password" id="confirm-password" placeholder="Repeat your password" autocomplete="new-password" style="padding-right:44px;"/>
+              <button type="button" onclick="togglePwd('confirm-password','eye-2')" class="absolute right-3 top-1/2 -translate-y-1/2 p-1" style="background:none;border:none;cursor:pointer;color:#6b6b80;">
+                <svg id="eye-2" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <div class="error-msg" id="err-confirm-password">Passwords do not match.</div>
+          </div>
+
+          <!-- Terms -->
+          <div class="flex items-start gap-3">
+            <input type="checkbox" id="terms" style="width:16px;height:16px;margin-top:2px;accent-color:#00e5a0;flex-shrink:0;"/>
+            <label for="terms" class="text-xs text-[#8888aa] cursor-pointer leading-relaxed">
+              I agree to the <a href="#" class="text-[#00e5a0] hover:underline">Terms of Service</a> and <a href="#" class="text-[#00e5a0] hover:underline">Privacy Policy</a>
+            </label>
+          </div>
+          <div class="error-msg" id="err-terms">You must accept the terms to continue.</div>
+
+          <button class="btn-primary" onclick="goStep2()">
+            Continue
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- ===== STEP 2: Company Profile ===== -->
+      <div class="step-panel" id="step-2">
+        <div class="text-center mb-5">
+          <div class="text-xs mono text-[#6b6b80] uppercase tracking-widest mb-1">Step 2 of 3</div>
+          <div class="text-base font-semibold text-white">Company Profile</div>
+        </div>
+        <div class="space-y-4">
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="company-name">Company Name</label>
+            <input type="text" id="company-name" placeholder="Acme Corp"/>
+            <div class="error-msg" id="err-company-name">Please enter your company name.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="company-size">Company Size</label>
+            <div class="select-wrap">
+              <select id="company-size">
+                <option value="" disabled selected style="color:#6b6b80;">Select headcount</option>
+                <option value="1-10">1–10 employees</option>
+                <option value="11-50">11–50 employees</option>
+                <option value="51-200">51–200 employees</option>
+                <option value="201-1000">201–1,000 employees</option>
+                <option value="1000+">1,000+ employees</option>
+              </select>
+            </div>
+            <div class="error-msg" id="err-company-size">Please select your company size.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="industry">Industry</label>
+            <div class="select-wrap">
+              <select id="industry">
+                <option value="" disabled selected style="color:#6b6b80;">Select industry</option>
+                <option value="Finance">Finance</option>
+                <option value="Healthcare">Healthcare</option>
+                <option value="Insurance">Insurance</option>
+                <option value="Legal">Legal</option>
+                <option value="Technology">Technology</option>
+                <option value="Manufacturing">Manufacturing</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="error-msg" id="err-industry">Please select your industry.</div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="label-text" for="country">Country</label>
+            <input type="text" id="country" placeholder="e.g. Germany, France…" autocomplete="country-name"/>
+            <div class="error-msg" id="err-country">Please enter your country.</div>
+          </div>
+
+          <div class="flex gap-3">
+            <button class="btn-secondary" onclick="goStepBack(1)" style="width:auto;padding:12px 20px;">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Back
+            </button>
+            <button class="btn-primary" onclick="goStep3()">
+              Continue
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== STEP 3: Choose Plan ===== -->
+      <div class="step-panel" id="step-3">
+        <div class="text-center mb-5">
+          <div class="text-xs mono text-[#6b6b80] uppercase tracking-widest mb-1">Step 3 of 3</div>
+          <div class="text-base font-semibold text-white">Choose Your Plan</div>
+          <div class="text-xs text-[#6b6b80] mt-1">14-day free trial · No credit card required</div>
+        </div>
+        <div class="space-y-3 mb-5">
+
+          <!-- Starter -->
+          <div class="plan-card" id="plan-starter" onclick="selectPlan('starter')">
+            <div class="flex items-start justify-between mb-3">
+              <div>
+                <div class="font-bold text-white text-sm mb-0.5">Starter</div>
+                <div class="flex items-baseline gap-1">
+                  <span class="plan-price">$499</span>
+                  <span class="plan-period">/month</span>
+                </div>
+              </div>
+              <div class="plan-radio"></div>
+            </div>
+            <div class="space-y-1.5">
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>1 AI System monitored</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>10 assessments / month</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>PDF compliance reports</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Email support</div>
+            </div>
+          </div>
+
+          <!-- Professional — POPULAR -->
+          <div class="plan-card selected" id="plan-professional" onclick="selectPlan('professional')" style="margin-top:16px;">
+            <div class="popular-badge">★ Most Popular</div>
+            <div class="flex items-start justify-between mb-3">
+              <div>
+                <div class="font-bold text-white text-sm mb-0.5">Professional</div>
+                <div class="flex items-baseline gap-1">
+                  <span class="plan-price">$1,299</span>
+                  <span class="plan-period">/month</span>
+                </div>
+              </div>
+              <div class="plan-radio" style="background:#00e5a0; border-color:#00e5a0;">
+                <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:50%;background:#050508;"></div>
+              </div>
+            </div>
+            <div class="space-y-1.5">
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>10 AI Systems monitored</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Unlimited assessments</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>All compliance frameworks</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Priority support</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>API access</div>
+            </div>
+          </div>
+
+          <!-- Enterprise -->
+          <div class="plan-card" id="plan-enterprise" onclick="selectPlan('enterprise')">
+            <div class="flex items-start justify-between mb-3">
+              <div>
+                <div class="font-bold text-white text-sm mb-0.5">Enterprise</div>
+                <div class="flex items-baseline gap-1">
+                  <span class="plan-price">$2,999</span>
+                  <span class="plan-period">/month</span>
+                </div>
+              </div>
+              <div class="plan-radio"></div>
+            </div>
+            <div class="space-y-1.5">
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Unlimited AI Systems</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>White-label reports</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Custom compliance frameworks</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Dedicated Customer Success Manager</div>
+              <div class="plan-feature"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>99.9% uptime SLA</div>
+            </div>
+          </div>
+
+          <div class="error-msg" id="err-plan">Please select a plan.</div>
+        </div>
+
+        <div class="flex gap-3">
+          <button class="btn-secondary" onclick="goStepBack(2)" style="width:auto;padding:12px 20px;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Back
+          </button>
+          <button class="btn-primary" onclick="completeRegistration()" id="complete-btn">
+            <span id="complete-text">Complete Registration</span>
+            <svg id="complete-arrow" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg id="complete-spinner" class="hidden" width="16" height="16" fill="none" viewBox="0 0 24 24" style="animation:spin 0.8s linear infinite;">
+              <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2" opacity="0.3"/>
+              <path d="M12 2a10 10 0 010 20" stroke="#050508" stroke-width="2.5" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sign-in link -->
+      <p class="text-center text-sm text-[#6b6b80] mt-6">
+        Already have an account?
+        <a href="login.html" class="text-[#00e5a0] font-semibold hover:underline ml-1">Sign in</a>
+      </p>
+
+      <!-- Security note -->
+      <div class="flex items-center justify-center gap-2 text-xs text-[#4a4a60] mt-4">
+        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>TLS 1.3 encrypted · SOC 2 certified · PBKDF2 passwords</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentStep = 1;
+    let selectedPlan = 'professional'; // default
+
+    // ---- Password toggle ----
+    function togglePwd(inputId, iconId) {
+      const input = document.getElementById(inputId);
+      const icon = document.getElementById(iconId);
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.innerHTML = '<path d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
+      } else {
+        input.type = 'password';
+        icon.innerHTML = '<path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+    }
+
+    // ---- Plan selection ----
+    function selectPlan(plan) {
+      selectedPlan = plan;
+      ['starter','professional','enterprise'].forEach(p => {
+        const card = document.getElementById('plan-' + p);
+        const radio = card.querySelector('.plan-radio');
+        if (p === plan) {
+          card.classList.add('selected');
+          radio.style.background = '#00e5a0';
+          radio.style.borderColor = '#00e5a0';
+          radio.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:50%;background:#050508;"></div>';
+        } else {
+          card.classList.remove('selected');
+          radio.style.background = 'rgba(255,255,255,0.03)';
+          radio.style.borderColor = 'rgba(255,255,255,0.2)';
+          radio.innerHTML = '';
+        }
+      });
+      document.getElementById('err-plan').classList.remove('show');
+    }
+
+    // ---- Stepper state ----
+    function updateStepper(step) {
+      for (let i = 1; i <= 3; i++) {
+        const circle = document.getElementById('circle-' + i);
+        const label = document.getElementById('label-' + i);
+        circle.classList.remove('active','done');
+        label.classList.remove('active','done');
+        if (i < step) {
+          circle.classList.add('done');
+          circle.innerHTML = '<svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
+          label.classList.add('done');
+        } else if (i === step) {
+          circle.classList.add('active');
+          circle.textContent = i;
+          label.classList.add('active');
+        } else {
+          circle.textContent = i;
+        }
+      }
+      for (let i = 1; i <= 2; i++) {
+        const connector = document.getElementById('connector-' + i);
+        if (i < step) {
+          connector.classList.add('done');
+        } else {
+          connector.classList.remove('done');
+        }
+      }
+    }
+
+    function showStep(n) {
+      document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
+      const panel = document.getElementById('step-' + n);
+      panel.classList.add('active');
+      // Restart entrance animation
+      panel.style.animation = 'none';
+      panel.offsetHeight;
+      panel.style.animation = 'fadeUp 400ms cubic-bezier(0.23, 1, 0.32, 1) both';
+      currentStep = n;
+      updateStepper(n);
+    }
+
+    // ---- Field validation helpers ----
+    function clearErrors(...ids) {
+      ids.forEach(id => {
+        document.getElementById(id).classList.remove('show');
+        // find the associated input
+        const el = document.getElementById(id.replace('err-',''));
+        if (el) el.classList.remove('input-error');
+      });
+    }
+
+    function showError(id, inputId) {
+      document.getElementById(id).classList.add('show');
+      if (inputId) document.getElementById(inputId).classList.add('input-error');
+      return false;
+    }
+
+    // ---- Step 1 → Step 2 ----
+    function goStep2() {
+      clearErrors('err-full-name','err-work-email','err-password','err-confirm-password','err-terms');
+      let valid = true;
+      const name = document.getElementById('full-name').value.trim();
+      const email = document.getElementById('work-email').value.trim();
+      const pwd = document.getElementById('password').value;
+      const cpwd = document.getElementById('confirm-password').value;
+      const terms = document.getElementById('terms').checked;
+      if (!name) { showError('err-full-name','full-name'); valid = false; }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showError('err-work-email','work-email'); valid = false; }
+      if (pwd.length < 8) { showError('err-password','password'); valid = false; }
+      if (pwd !== cpwd) { showError('err-confirm-password','confirm-password'); valid = false; }
+      if (!terms) { document.getElementById('err-terms').classList.add('show'); valid = false; }
+      if (valid) showStep(2);
+    }
+
+    // ---- Step 2 → Step 3 ----
+    function goStep3() {
+      clearErrors('err-company-name','err-company-size','err-industry','err-country');
+      let valid = true;
+      if (!document.getElementById('company-name').value.trim()) { showError('err-company-name','company-name'); valid = false; }
+      if (!document.getElementById('company-size').value) { showError('err-company-size','company-size'); valid = false; }
+      if (!document.getElementById('industry').value) { showError('err-industry','industry'); valid = false; }
+      if (!document.getElementById('country').value.trim()) { showError('err-country','country'); valid = false; }
+      if (valid) showStep(3);
+    }
+
+    // ---- Back navigation ----
+    function goStepBack(n) {
+      showStep(n);
+    }
+
+    // ---- Complete registration ----
+    async function completeRegistration() {
+      if (!selectedPlan) {
+        document.getElementById('err-plan').classList.add('show');
+        return;
+      }
+      const btn = document.getElementById('complete-btn');
+      const text = document.getElementById('complete-text');
+      const arrow = document.getElementById('complete-arrow');
+      const spinner = document.getElementById('complete-spinner');
+      btn.disabled = true;
+      text.textContent = 'Setting up your account…';
+      arrow.classList.add('hidden');
+      spinner.classList.remove('hidden');
+      // Simulate API
+      await new Promise(r => setTimeout(r, 1500));
+      window.location.href = 'app/dashboard.html';
+    }
+
+    // ---- Google SSO ----
+    function handleGoogleSignup() {
+      window.location.href = 'app/dashboard.html';
+    }
+
+    // ---- Password strength indicator ----
+    document.getElementById('password').addEventListener('input', function() {
+      const bar = document.getElementById('pwd-strength-bar');
+      const val = this.value;
+      if (!val) { bar.style.display = 'none'; return; }
+      bar.style.display = 'flex';
+      let score = 0;
+      if (val.length >= 8) score++;
+      if (/[A-Z]/.test(val)) score++;
+      if (/[0-9]/.test(val)) score++;
+      if (/[^A-Za-z0-9]/.test(val)) score++;
+      const colors = ['#f87171','#fb923c','#facc15','#00e5a0'];
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById('pbar-' + i).style.background = i <= score ? colors[score-1] : 'rgba(255,255,255,0.08)';
+      }
+    });
+
+    // Init stepper
+    updateStepper(1);
+  </script>
+</body>
+</html>

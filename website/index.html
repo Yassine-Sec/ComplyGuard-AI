@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f2f0e9" />
+  <meta name="description" content="A practical workspace for AI system inventory, EU AI Act assessments, control mapping and reviewable records." />
+  <title>ComplyGuard — Know what your AI must prove</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f2f0e9; --paper-light: #faf9f5; --paper-deep: #e8e5dc;
+      --ink: #1e2a24; --muted: #69736b; --line: #d7d5cc;
+      --forest: #21372c; --forest-deep: #192b22; --forest-soft: #314b3d;
+      --clay: #bd5b40; --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+      --sans: "Manrope", "Segoe UI", sans-serif; --serif: "Instrument Serif", Georgia, serif;
+      --ease: cubic-bezier(.22, 1, .36, 1); --content: 1220px; --gutter: clamp(22px, 5vw, 72px);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-padding-top: 82px; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.65 var(--sans); -webkit-font-smoothing: antialiased; }
+    body.nav-open { overflow: hidden; }
+    a { color: inherit; text-decoration: none; }
+    button { color: inherit; font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, a:focus-visible { outline: 2px solid var(--clay); outline-offset: 4px; }
+    ::selection { color: var(--paper-light); background: var(--forest-soft); }
+    .wrap { width: min(var(--content), calc(100% - var(--gutter) * 2)); margin-inline: auto; }
+    .mono { font-family: var(--mono); }
+    .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--muted); font: 500 10px/1.4 var(--mono); letter-spacing: .13em; text-transform: uppercase; }
+    .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--clay); }
+    .eyebrow--light { color: #c4cfc5; }
+    .eyebrow--light::before { background: #cba182; }
+    .section-title { max-width: 780px; margin: 18px 0 0; font: 400 clamp(42px, 6vw, 76px)/.98 var(--serif); letter-spacing: -.025em; }
+    .section-title em { color: var(--clay); font-weight: 400; }
+    .section-copy { max-width: 550px; margin: 18px 0 0; color: var(--muted); font-size: 15px; }
+
+    .site-header { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--paper) 94%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent); backdrop-filter: blur(14px); }
+    .header-inner { width: min(var(--content), calc(100% - var(--gutter) * 2)); height: 72px; margin-inline: auto; display: flex; align-items: center; justify-content: space-between; gap: 26px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; color: var(--paper-light); background: var(--forest); border-radius: 8px; }
+    .brand-mark svg { width: 20px; height: 20px; }
+    .brand-name { font-size: 14px; font-weight: 800; letter-spacing: -.05em; }
+    .brand-name span { color: var(--muted); font-weight: 500; }
+    .nav-links { display: flex; align-items: center; gap: clamp(18px, 2.6vw, 34px); margin-left: auto; }
+    .nav-links a, .header-signin { color: #4f5b53; font-size: 12px; font-weight: 600; transition: color 150ms ease; }
+    .nav-links a:hover, .header-signin:hover { color: var(--clay); }
+    .header-actions { display: flex; align-items: center; gap: 20px; }
+    .nav-toggle { display: none; width: 42px; height: 42px; padding: 0; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+    .nav-toggle svg { margin: auto; }
+    .nav-toggle .icon-close { display: none; }
+    .nav-toggle[aria-expanded="true"] .icon-menu { display: none; }
+    .nav-toggle[aria-expanded="true"] .icon-close { display: block; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 18px; border: 1px solid transparent; border-radius: 5px; background: var(--forest); color: var(--paper-light); font-size: 12px; font-weight: 700; letter-spacing: -.01em; cursor: pointer; transition: transform 150ms var(--ease), background 150ms ease, border-color 150ms ease, color 150ms ease; }
+    .button svg { transition: transform 150ms var(--ease); }
+    .button:hover { background: var(--forest-soft); }
+    .button:hover svg { transform: translateX(3px); }
+    .button:active { transform: scale(.98); }
+    .button--small { min-height: 38px; padding-inline: 14px; font-size: 11px; }
+    .button--outline { color: var(--ink); background: transparent; border-color: #bfc2b8; }
+    .button--outline:hover { color: var(--paper-light); background: var(--forest); border-color: var(--forest); }
+    .button--light { color: var(--forest-deep); background: var(--paper-light); }
+    .button--light:hover { color: var(--forest-deep); background: #e5e8dd; }
+
+    .hero { padding: clamp(62px, 8vw, 110px) 0 72px; overflow: hidden; }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, .93fr) minmax(450px, 1.07fr); align-items: center; gap: clamp(36px, 6vw, 84px); }
+    .hero-copy { padding: 8px 0 18px; animation: enter 520ms var(--ease) both; }
+    .hero h1 { max-width: 630px; margin: 24px 0 0; font: 400 clamp(58px, 7.3vw, 96px)/.88 var(--serif); letter-spacing: -.04em; }
+    .hero h1 em { color: var(--clay); font-weight: 400; }
+    .hero-lede { max-width: 500px; margin: 27px 0 0; color: #58635a; font-size: clamp(14px, 1.35vw, 16px); line-height: 1.8; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 29px; }
+    .hero-note { display: flex; align-items: center; gap: 9px; margin-top: 32px; color: var(--muted); font: 10px/1.5 var(--mono); letter-spacing: .035em; }
+    .hero-note-mark { width: 7px; height: 7px; flex: 0 0 auto; background: var(--clay); border-radius: 50%; }
+    .hero-visual-wrap { position: relative; animation: enter 620ms var(--ease) 80ms both; }
+    .hero-visual { position: relative; overflow: hidden; min-height: 502px; padding: 23px; color: #f2f0e9; background: var(--forest); border-radius: 8px; box-shadow: 0 28px 52px -38px rgba(25, 43, 34, .55); }
+    .hero-visual::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .13; background-image: radial-gradient(#e1e8dd 0.55px, transparent .55px); background-size: 6px 6px; mask-image: linear-gradient(125deg, black, transparent 58%); }
+    .visual-head, .visual-foot { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .visual-brand { display: flex; align-items: center; gap: 9px; font: 500 9px/1.4 var(--mono); letter-spacing: .12em; color: #d2ddd2; }
+    .visual-brand-mark { width: 8px; height: 8px; border: 1px solid #d9e2d4; border-radius: 50%; }
+    .visual-stamp { color: #d7d1be; font: 500 9px/1.4 var(--mono); letter-spacing: .08em; }
+    .visual-rule { height: 1px; margin: 19px 0 25px; background: rgba(236, 239, 227, .15); }
+    .visual-kicker { color: #c4cfc2; font: 500 9px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+    .system-card { position: relative; z-index: 1; padding: 17px 18px 16px; color: var(--ink); background: var(--paper-light); border-radius: 5px; box-shadow: 0 12px 22px -19px rgba(0,0,0,.55); }
+    .system-card-top, .system-card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .system-id { color: #798178; font: 500 9px/1.4 var(--mono); letter-spacing: .08em; }
+    .system-edit { display: inline-flex; align-items: center; gap: 5px; color: #748075; font: 9px/1.4 var(--mono); }
+    .system-title { max-width: 340px; margin: 12px 0 4px; font: 700 clamp(16px, 2vw, 19px)/1.35 var(--sans); letter-spacing: -.04em; }
+    .system-subtitle { color: #6b746b; font-size: 10px; }
+    .risk-label { display: inline-flex; align-items: center; gap: 6px; color: #7d382d; font: 600 9px/1.4 var(--mono); letter-spacing: .04em; }
+    .risk-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--clay); }
+    .system-card-bottom { margin-top: 18px; padding-top: 13px; border-top: 1px solid #e6e3da; }
+    .connector { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; height: 44px; padding-left: 31px; color: #d4ddcf; font: 9px/1.4 var(--mono); letter-spacing: .05em; }
+    .connector::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 1px; background: #99a98c; }
+    .connector::after { content: ""; position: absolute; left: 7px; top: calc(50% - 4px); width: 8px; height: 8px; background: #c9d3bd; border: 2px solid var(--forest); border-radius: 50%; }
+    .obligations { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .obligation { min-height: 126px; padding: 12px 11px 10px; color: #e8ebe1; background: rgba(15, 32, 24, .32); border: 1px solid rgba(233, 239, 224, .14); border-radius: 4px; }
+    .obligation-number { color: #c9d3bd; font: 500 10px/1 var(--mono); }
+    .obligation-title { margin-top: 17px; font-size: 10px; font-weight: 700; line-height: 1.4; }
+    .obligation-type { margin-top: 7px; color: #bac8b7; font: 8px/1.45 var(--mono); }
+    .visual-foot { margin-top: 19px; padding-top: 14px; border-top: 1px solid rgba(236,239,227,.16); }
+    .visual-foot span { color: #c2cec2; font: 9px/1.4 var(--mono); }
+    .visual-foot .foot-state { display: flex; align-items: center; gap: 8px; color: #e1e7d8; }
+    .visual-foot svg { color: #d6c7aa; }
+    .visual-caption { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 4px; color: #687269; font: 9px/1.5 var(--mono); letter-spacing: .025em; }
+    .visual-caption::before { content: ""; width: 17px; height: 1px; background: var(--clay); }
+
+    .framework-band { border-block: 1px solid var(--line); background: #eae8e0; }
+    .framework-inner { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: clamp(24px, 5vw, 68px); padding-block: 24px; }
+    .framework-label { max-width: 130px; color: #70796f; font: 500 9px/1.7 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .frameworks { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 13px 22px; }
+    .frameworks span { color: #35433a; font: 600 10px/1.45 var(--mono); letter-spacing: .035em; }
+    .frameworks span + span::before { content: "/"; margin-right: 22px; color: #ae765e; font-weight: 400; }
+
+    .journey { padding: clamp(78px, 10vw, 128px) 0; color: var(--paper-light); background: var(--forest-deep); overflow: clip; }
+    .journey .section-title { max-width: 720px; }
+    .journey .section-title em { color: #d5ad8c; }
+    .journey .section-copy { color: #bac7bd; }
+    .journey-map { position: relative; margin-top: clamp(54px, 8vw, 92px); }
+    .journey-rail { position: absolute; left: 27px; top: 0; bottom: 0; width: 2px; background: rgba(218, 225, 210, .2); pointer-events: none; }
+    .journey-rail-fill { position: absolute; inset: 0 0 auto; height: 0; background: #cbaa8b; }
+    .journey-runner { position: absolute; left: 50%; top: 0; z-index: 2; display: grid; place-items: center; width: 16px; height: 16px; color: var(--forest-deep); background: #e4c3a2; border: 3px solid #e4c3a2; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 5px rgba(228, 195, 162, .12); }
+    .journey-step { position: relative; display: grid; grid-template-columns: 1fr minmax(200px, .58fr); align-items: center; gap: 42px; min-height: 184px; padding: 27px 28px 27px 102px; border-bottom: 1px solid rgba(231, 234, 223, .14); transition: background-color 220ms ease; }
+    .journey-step:first-child { border-top: 1px solid rgba(231, 234, 223, .14); }
+    .journey-step.is-current { background: linear-gradient(90deg, rgba(234, 229, 210, .065), transparent 68%); }
+    .journey-index { position: absolute; left: 0; top: 50%; z-index: 3; display: grid; place-items: center; width: 56px; height: 56px; transform: translateY(-50%); color: #d8e1d6; background: var(--forest-deep); border: 1px solid #69796b; border-radius: 50%; font: 500 11px/1 var(--mono); transition: color 200ms ease, border-color 200ms ease, background 200ms ease; }
+    .journey-step.is-current .journey-index { color: var(--forest-deep); background: #e4c3a2; border-color: #e4c3a2; }
+    .journey-step h3 { margin: 0; font: 400 clamp(30px, 4.2vw, 48px)/1.05 var(--serif); letter-spacing: -.01em; }
+    .journey-step p { max-width: 560px; margin: 12px 0 0; color: #bac7bd; font-size: 13px; line-height: 1.7; }
+    .journey-detail { justify-self: end; width: 100%; max-width: 250px; padding: 15px 16px; color: #d9e1d6; background: rgba(243,241,233,.045); border: 1px solid rgba(243,241,233,.11); border-radius: 4px; }
+    .journey-detail span { display: block; }
+    .journey-detail .detail-label { color: #abbcaf; font: 9px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .journey-detail .detail-value { margin-top: 7px; font-size: 11px; font-weight: 700; }
+    .journey-endnote { display: flex; justify-content: flex-end; margin-top: 22px; color: #a9b8ac; font: 9px/1.5 var(--mono); }
+
+    .product { padding: clamp(80px, 10vw, 132px) 0; }
+    .product-head { display: grid; grid-template-columns: 1fr .72fr; align-items: end; gap: 44px; }
+    .product-head .section-title { max-width: 620px; }
+    .product-head .section-copy { justify-self: end; margin-bottom: 5px; }
+    .product-layout { display: grid; grid-template-columns: minmax(180px, .35fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 70px); margin-top: 48px; align-items: start; }
+    .screen-switcher { display: flex; flex-direction: column; gap: 7px; }
+    .screen-tab { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 52px; padding: 0 14px; text-align: left; color: #69736b; background: transparent; border: 1px solid transparent; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: color 150ms ease, background 150ms ease, border-color 150ms ease; }
+    .screen-tab span:first-child { display: flex; align-items: center; gap: 11px; }
+    .screen-tab .tab-index { color: #a1a89c; font: 10px/1 var(--mono); }
+    .screen-tab[aria-selected="true"] { color: var(--forest); background: #e8e7de; border-color: #dddcd2; }
+    .screen-tab:hover:not([aria-selected="true"]) { color: var(--ink); background: rgba(230,228,219,.6); }
+    .screen-link { display: inline-flex; align-items: center; gap: 8px; margin: 23px 14px 0; color: var(--forest); font-size: 11px; font-weight: 800; }
+    .screen-link svg { transition: transform 150ms var(--ease); }
+    .screen-link:hover svg { transform: translateX(3px); }
+    .screen-context { margin: 12px 14px 0; color: #798178; font: 9px/1.6 var(--mono); }
+
+    .console-frame { overflow: hidden; color: #ebeee7; background: #202923; border: 1px solid #3b473e; border-radius: 6px; box-shadow: 0 24px 44px -34px rgba(37,48,39,.55); }
+    .console-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 46px; padding: 0 17px; background: #252f28; border-bottom: 1px solid #414b42; }
+    .console-brand { display: flex; align-items: center; gap: 8px; color: #dce3d7; font: 500 9px/1.4 var(--mono); letter-spacing: .06em; }
+    .console-brand-mark { display: grid; place-items: center; width: 19px; height: 19px; color: #1e2a24; background: #bbc7a9; border-radius: 4px; font: 700 9px/1 var(--mono); }
+    .console-workspace { color: #aeb9ad; font: 9px/1.4 var(--mono); }
+    .console-layout { display: grid; grid-template-columns: 150px minmax(0, 1fr); min-height: 398px; }
+    .console-sidebar { padding: 20px 12px; background: #1c251f; border-right: 1px solid #39433b; }
+    .console-org { margin: 0 5px 18px; color: #839084; font: 8px/1.5 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
+    .console-nav-item { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 8px; color: #9da99e; border-radius: 3px; font-size: 9px; }
+    .console-nav-item::before { content: ""; width: 5px; height: 5px; border: 1px solid currentColor; border-radius: 1px; }
+    .console-nav-item.active { color: #e5eadf; background: #354238; }
+    .console-main { min-width: 0; padding: clamp(18px, 3vw, 31px); }
+    .console-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 17px; border-bottom: 1px solid #3e4940; }
+    .console-heading h3 { margin: 0; color: #eff0e8; font-size: 14px; font-weight: 700; letter-spacing: -.03em; }
+    .console-label { display: flex; align-items: center; gap: 7px; color: #b8c4b2; font: 8px/1.4 var(--mono); letter-spacing: .055em; }
+    .console-label::before { content: ""; width: 5px; height: 5px; background: #c7b596; border-radius: 50%; }
+    .console-panel { padding-top: 18px; }
+    .console-panel[hidden] { display: none; }
+    .console-subheading { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+    .console-subheading span:first-child { color: #a8b3a7; font: 9px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .07em; }
+    .console-subheading span:last-child { color: #9fab9d; font-size: 9px; }
+    .model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px; background: #2b362e; border: 1px solid #3f4b41; border-radius: 3px; }
+    .model-row + .model-row { margin-top: 7px; }
+    .model-name { color: #e7ebe2; font-size: 10px; font-weight: 700; }
+    .model-meta { margin-top: 4px; color: #a3afa2; font: 8px/1.45 var(--mono); }
+    .console-tag { padding: 4px 7px; color: #ddc6a9; background: rgba(208,173,136,.1); border: 1px solid rgba(208,173,136,.23); border-radius: 2px; font: 8px/1.2 var(--mono); white-space: nowrap; }
+    .console-tag--green { color: #c5d2ba; background: rgba(172,194,158,.1); border-color: rgba(172,194,158,.2); }
+    .assessment-grid { display: grid; grid-template-columns: .9fr 1.1fr; gap: 10px; }
+    .assessment-summary, .assessment-controls { padding: 15px; background: #2b362e; border: 1px solid #3f4b41; border-radius: 3px; }
+    .assessment-summary small, .assessment-controls small { color: #a7b1a3; font: 8px/1.4 var(--mono); letter-spacing: .04em; }
+    .assessment-summary h4 { margin: 14px 0 4px; color: #e9ede3; font: 400 28px/1 var(--serif); }
+    .assessment-summary p { margin: 7px 0 0; color: #aab5a8; font-size: 9px; line-height: 1.6; }
+    .control-row { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; color: #d7ded3; border-bottom: 1px solid #404b42; font-size: 9px; }
+    .control-row:last-child { border-bottom: 0; }
+    .control-row span:last-child { color: #c5d2ba; font: 8px/1.4 var(--mono); white-space: nowrap; }
+    .audit-table { width: 100%; border-collapse: collapse; }
+    .audit-table th { padding: 9px 8px; color: #92a091; text-align: left; font: 8px/1.4 var(--mono); font-weight: 500; letter-spacing: .07em; text-transform: uppercase; border-bottom: 1px solid #465146; }
+    .audit-table td { padding: 13px 8px; color: #dce2d9; font-size: 9px; vertical-align: top; border-bottom: 1px solid #39453b; }
+    .audit-table td:first-child { color: #b4beb1; font-family: var(--mono); }
+    .audit-table td:last-child { color: #ccd5c7; font: 8px/1.4 var(--mono); }
+    .console-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; color: #9ca99d; font: 8px/1.5 var(--mono); }
+    .console-foot::before { content: ""; width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: #c7b596; }
+    .product-note { margin: 14px 0 0; color: #747c72; text-align: right; font: 9px/1.6 var(--mono); }
+
+    .capabilities { padding: clamp(76px, 9vw, 120px) 0; background: var(--paper-deep); }
+    .capabilities-head { display: grid; grid-template-columns: 1fr .6fr; align-items: end; gap: 40px; }
+    .capabilities-head .section-copy { justify-self: end; }
+    .capability-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(28px, 7vw, 100px); margin-top: 55px; border-top: 1px solid #c9c8be; }
+    .capability { display: grid; grid-template-columns: 46px 1fr; gap: 12px; padding: 22px 0 25px; border-bottom: 1px solid #c9c8be; }
+    .capability-index { color: var(--clay); font: 500 10px/1.7 var(--mono); }
+    .capability h3 { margin: 0; font-size: 14px; font-weight: 800; letter-spacing: -.035em; }
+    .capability p { max-width: 420px; margin: 7px 0 0; color: #687269; font-size: 11px; line-height: 1.7; }
+    .capability a { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; color: var(--forest); font: 9px/1.4 var(--mono); }
+    .capability a svg { transition: transform 150ms var(--ease); }
+    .capability a:hover svg { transform: translateX(3px); }
+
+    .framework-section { padding: clamp(76px, 9vw, 116px) 0; }
+    .framework-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(38px, 8vw, 110px); align-items: start; }
+    .framework-list { margin: 5px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+    .framework-list li { display: grid; grid-template-columns: 36px 1fr; gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .framework-list .framework-num { color: var(--clay); font: 10px/1.6 var(--mono); }
+    .framework-list strong { display: block; font-size: 12px; font-weight: 800; }
+    .framework-list li > span:last-child { color: var(--ink); }
+    .framework-list li > span:last-child > span { display: block; color: #70796f; font-size: 10px; }
+    .framework-list li > span strong { font-size: 12px; }
+    .framework-caveat { margin: 18px 0 0; padding: 14px 16px; color: #5d675e; background: #e7e4da; border-left: 2px solid #bb775f; font-size: 10px; line-height: 1.7; }
+
+    .closing { padding: clamp(68px, 9vw, 112px) 0; color: var(--paper-light); background: var(--forest); }
+    .closing-inner { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 42px; }
+    .closing .section-title { max-width: 760px; }
+    .closing .section-title em { color: #d5ad8c; }
+    .closing p { max-width: 530px; margin: 17px 0 0; color: #c0cbbf; font-size: 12px; }
+    .closing-actions { display: flex; flex-direction: column; gap: 10px; min-width: 168px; }
+    .closing .button--outline { color: var(--paper-light); border-color: rgba(233,239,227,.35); }
+    .closing .button--outline:hover { color: var(--forest-deep); background: var(--paper-light); border-color: var(--paper-light); }
+
+    .contact { padding: clamp(66px, 8vw, 104px) 0; background: #e9e7de; }
+    .contact-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(340px, .8fr); align-items: start; gap: clamp(30px, 7vw, 90px); }
+    .contact .section-title { max-width: 590px; }
+    .contact .section-copy { max-width: 460px; }
+    .contact-note { display: flex; gap: 10px; margin-top: 26px; color: #727a70; font: 9px/1.6 var(--mono); }
+    .contact-note::before { content: ""; flex: 0 0 7px; width: 7px; height: 7px; margin-top: 4px; background: var(--clay); border-radius: 50%; }
+    .contact-form { display: grid; gap: 13px; padding: clamp(18px, 3vw, 27px); background: var(--paper-light); border: 1px solid #d3d2c8; border-radius: 5px; box-shadow: 0 17px 43px -38px rgba(25,43,34,.6); }
+    .contact-form label:not(.contact-consent) { display: grid; gap: 6px; color: #46534a; font-size: 10px; font-weight: 700; }
+    .contact-form input:not([type=checkbox]), .contact-form textarea { width: 100%; min-height: 40px; padding: 9px 10px; color: var(--ink); background: #fffefa; border: 1px solid #d5d7cd; border-radius: 3px; font: 11px var(--sans); }
+    .contact-form textarea { min-height: 94px; resize: vertical; }
+    .contact-form input:focus-visible, .contact-form textarea:focus-visible { outline: 0; border-color: #788d77; box-shadow: 0 0 0 3px rgba(95,126,97,.13); }
+    .contact-consent { display: flex; gap: 8px; color: #6b756c; font-size: 9px; line-height: 1.55; }
+    .contact-consent input { flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--forest); }
+    .contact-consent a { color: var(--forest); text-decoration: underline; text-underline-offset: 2px; }
+    .contact-submit { width: 100%; justify-content: space-between; }
+    .contact-status { min-height: 0; margin: 0; color: #456649; font-size: 10px; }
+    .contact-status:empty { display: none; }
+    .contact-status.is-error { color: #a23f32; }
+    .contact-honeypot { position: absolute !important; left: -9999px !important; width: 1px !important; height: 1px !important; overflow: hidden !important; }
+
+    .site-footer { padding: 28px 0 23px; color: #70796f; background: #e8e6de; }
+    .footer-top { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding-bottom: 23px; border-bottom: 1px solid #d2d0c6; }
+    .footer-brand .brand-mark { width: 30px; height: 30px; }
+    .footer-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 13px 24px; }
+    .footer-links a { font-size: 10px; font-weight: 700; transition: color 150ms ease; }
+    .footer-links a:hover { color: var(--clay); }
+    .footer-bottom { display: flex; justify-content: space-between; gap: 24px; padding-top: 18px; font: 8px/1.7 var(--mono); }
+    .footer-bottom p { max-width: 820px; margin: 0; }
+    .footer-bottom span { flex: 0 0 auto; }
+    @keyframes enter { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
+
+    @media (max-width: 1000px) {
+      .hero-grid { grid-template-columns: minmax(0, .9fr) minmax(385px, 1.1fr); gap: 32px; }
+      .hero h1 { font-size: clamp(58px, 7vw, 78px); }
+      .hero-visual { min-height: 470px; padding: 19px; }
+      .product-head { grid-template-columns: 1fr .8fr; gap: 30px; }
+      .console-layout { grid-template-columns: 125px minmax(0,1fr); }
+      .console-sidebar { padding-inline: 9px; }
+      .console-nav-item { font-size: 8px; }
+    }
+    @media (max-width: 760px) {
+      :root { --gutter: 22px; }
+      .header-inner { height: 64px; }
+      .nav-toggle { display: block; }
+      .header-actions { gap: 11px; margin-left: auto; }
+      .header-signin { display: none; }
+      .header-actions .button { min-height: 38px; padding-inline: 12px; font-size: 10px; }
+      .nav-links { position: fixed; inset: 64px 0 0; display: none; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 15px var(--gutter) 28px; background: var(--paper); border-top: 1px solid var(--line); }
+      .nav-links.is-open { display: flex; }
+      .nav-links a { padding: 16px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
+      .hero { padding-top: 62px; }
+      .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 39px; }
+      .hero-grid > * { min-width: 0; width: 100%; }
+      .hero h1 { max-width: 590px; font-size: clamp(63px, 12vw, 88px); }
+      .hero-lede { max-width: 590px; }
+      .hero-visual { min-height: auto; }
+      .hero-visual-wrap { max-width: 620px; }
+      .framework-inner { grid-template-columns: 1fr; gap: 15px; }
+      .framework-label { max-width: none; }
+      .frameworks { justify-content: flex-start; gap: 9px 13px; }
+      .frameworks span + span::before { margin-right: 13px; }
+      .journey-step { grid-template-columns: 1fr; gap: 18px; padding-right: 7px; }
+      .journey-detail { justify-self: start; max-width: 280px; }
+      .product-head, .capabilities-head { grid-template-columns: 1fr; gap: 10px; }
+      .product-head .section-copy, .capabilities-head .section-copy { justify-self: start; }
+      .product-layout { grid-template-columns: 1fr; gap: 21px; margin-top: 34px; }
+      .screen-switcher { min-width: 0; max-width: 100%; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 3px; scrollbar-width: thin; }
+      .product-layout > * { min-width: 0; }
+      .screen-tab { flex: 0 0 auto; min-height: 42px; padding-inline: 10px; font-size: 10px; }
+      .screen-tab span:first-child { gap: 7px; }
+      .screen-link { display: none; }
+      .screen-context { margin: 4px 3px 0; }
+      .console-layout { grid-template-columns: 1fr; min-height: 365px; }
+      .console-sidebar { display: none; }
+      .console-main { padding: 19px 16px; }
+      .capability-list { margin-top: 34px; }
+      .framework-grid { grid-template-columns: 1fr; gap: 35px; }
+      .contact-grid { grid-template-columns: 1fr; gap: 25px; }
+      .closing-inner { grid-template-columns: 1fr; gap: 26px; }
+      .closing-actions { flex-direction: row; flex-wrap: wrap; }
+      .footer-top { align-items: flex-start; flex-direction: column; }
+      .footer-links { justify-content: flex-start; }
+      .footer-bottom { flex-direction: column; gap: 10px; }
+    }
+    @media (max-width: 520px) {
+      .brand-name { font-size: 13px; }
+      .header-actions .button { min-width: 0; }
+      .hero { padding-top: 49px; }
+      .hero h1 { font-size: clamp(48px, 12vw, 58px); }
+      .header-inner { gap: 8px; }
+      .header-actions { gap: 7px; }
+      .header-actions .button { padding-inline: 8px; }
+      .hero-actions { align-items: stretch; flex-direction: column; max-width: 270px; }
+      .hero-note { align-items: flex-start; max-width: 290px; }
+      .hero-visual { padding: 15px; }
+      .visual-stamp { font-size: 8px; }
+      .system-card { padding: 14px; }
+      .system-card-bottom { align-items: flex-start; flex-direction: column; gap: 6px; }
+      .obligations { grid-template-columns: 1fr; gap: 6px; }
+      .obligation { display: grid; grid-template-columns: 31px 1fr; min-height: 0; align-items: baseline; gap: 8px; padding: 10px; }
+      .obligation-title { margin: 0; }
+      .obligation-type { grid-column: 2; margin: -4px 0 0; }
+      .visual-foot { align-items: flex-start; flex-direction: column; }
+      .journey-rail { left: 19px; }
+      .journey-step { padding-left: 64px; min-height: 210px; }
+      .journey-index { width: 40px; height: 40px; font-size: 9px; }
+      .journey-step h3 { font-size: 36px; }
+      .journey-step p { font-size: 12px; }
+      .journey-detail { padding: 12px; }
+      .section-title { font-size: 48px; }
+      .console-toolbar { padding-inline: 12px; }
+      .console-workspace { font-size: 8px; }
+      .assessment-grid { grid-template-columns: 1fr; }
+      .assessment-summary { display: grid; grid-template-columns: 1fr 1fr; align-items: center; column-gap: 12px; }
+      .assessment-summary small { grid-column: 1 / -1; }
+      .assessment-summary h4 { margin: 9px 0 4px; }
+      .assessment-summary p { margin: 0; }
+      .audit-table th, .audit-table td { padding-inline: 5px; font-size: 8px; }
+      .capability-list { grid-template-columns: 1fr; }
+      .closing-actions { flex-direction: column; align-items: stretch; max-width: 280px; }
+    }
+    @media (max-width: 440px) {
+      .header-cta-label { display: none; }
+      .header-actions .button { padding-inline: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      .journey-runner { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="ComplyGuard home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 5.5v13h5.7a6.5 6.5 0 0 0 0-13H6Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 1.9 1.9 4.2-4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="brand-name">ComplyGuard <span>AI</span></span>
+      </a>
+      <nav class="nav-links" id="site-navigation" aria-label="Main navigation">
+        <a href="#workflow">Workflow</a><a href="#product">Product</a><a href="#capabilities">Capabilities</a><a href="#frameworks">Frameworks</a><a href="../docs/ARCHITECTURE.md">Technical notes</a>
+      </nav>
+      <div class="header-actions">
+        <a class="header-signin" href="/workspace/">Sign in</a>
+        <a class="button button--small" href="/workspace/" aria-label="Open workspace"><span class="header-cta-label">Open workspace</span><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <button class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="site-navigation"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path class="icon-menu" d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path class="icon-close" d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">A working AI governance workspace</div>
+          <h1>Know what your AI must <em>prove.</em></h1>
+          <p class="hero-lede">ComplyGuard brings system inventory, EU AI Act assessment, control mapping and reviewable records into one place—so the reasoning behind a decision is easier to follow.</p>
+          <div class="hero-actions">
+            <a class="button" href="#product">See the product <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            <a class="button button--outline" href="/workspace/">Open workspace</a>
+          </div>
+          <div class="hero-note"><span class="hero-note-mark" aria-hidden="true"></span><span>Built around evidence and review—not a promise of automatic compliance.</span></div>
+        </div>
+
+        <div class="hero-visual-wrap">
+          <div class="hero-visual" aria-label="Illustrative ComplyGuard assessment record">
+            <div class="visual-head"><div class="visual-brand"><span class="visual-brand-mark" aria-hidden="true"></span> COMPLYGUARD / SYSTEM FILE</div><span class="visual-stamp">ILLUSTRATIVE RECORD</span></div>
+            <div class="visual-rule"></div>
+            <div class="visual-kicker">01 / System under review</div>
+            <article class="system-card">
+              <div class="system-card-top"><span class="system-id">SYSTEM ID · CG-017</span><span class="system-edit">MODEL REGISTER <span aria-hidden="true">↗</span></span></div>
+              <h2 class="system-title">Candidate review assistant</h2>
+              <div class="system-subtitle">Purpose · employment screening</div>
+              <div class="system-card-bottom"><span class="risk-label">High risk · Annex III, 4</span><span class="system-id">ASSESSMENT IN PROGRESS</span></div>
+            </article>
+            <div class="connector"><span>Assessment maps the system to review points</span></div>
+            <div class="obligations" aria-label="Example mapped controls">
+              <div class="obligation"><span class="obligation-number">09</span><div class="obligation-title">Risk management</div><div class="obligation-type">CONTROL AREA</div></div>
+              <div class="obligation"><span class="obligation-number">10</span><div class="obligation-title">Data governance</div><div class="obligation-type">CONTROL AREA</div></div>
+              <div class="obligation"><span class="obligation-number">14</span><div class="obligation-title">Human oversight</div><div class="obligation-type">CONTROL AREA</div></div>
+            </div>
+            <div class="visual-foot"><span class="foot-state"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.3 2.8 2.8 6.2-6.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="8" r="6.5" stroke="currentColor"/></svg> REVIEWABLE RECORD</span><span>DECISIONS → ACTIONS → TRACE</span></div>
+          </div>
+          <p class="visual-caption">Example screen · sample data, not a customer result</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="framework-band" aria-label="Frameworks represented in ComplyGuard">
+      <div class="wrap framework-inner">
+        <div class="framework-label">Framework references<br />in the workspace</div>
+        <div class="frameworks"><span>EU AI ACT</span><span>ISO / IEC 42001</span><span>NIST AI RMF</span><span>GDPR · ARTICLE 22</span></div>
+      </div>
+    </section>
+
+    <section class="journey" id="workflow">
+      <div class="wrap">
+        <div class="eyebrow eyebrow--light">One path through the work</div>
+        <h2 class="section-title">From model list to <em>evidence trail.</em></h2>
+        <p class="section-copy">A clear sequence keeps the system, its assessment and the supporting record connected.</p>
+        <div class="journey-map" id="journey-map">
+          <div class="journey-rail" aria-hidden="true"><div class="journey-rail-fill" id="journey-fill"></div><span class="journey-runner" id="journey-runner"></span></div>
+          <article class="journey-step is-current" data-journey-step><span class="journey-index" aria-hidden="true">01</span><div><h3>Register the system.</h3><p>Keep the purpose, deployment context and core model details together before the review starts.</p></div><div class="journey-detail"><span class="detail-label">Start with</span><span class="detail-value">System · purpose · context</span></div></article>
+          <article class="journey-step" data-journey-step><span class="journey-index" aria-hidden="true">02</span><div><h3>Assess the obligations.</h3><p>Check relevant prohibited-practice and high-risk categories, then map the controls that need attention.</p></div><div class="journey-detail"><span class="detail-label">Review against</span><span class="detail-value">Article 5 · Annex III · controls</span></div></article>
+          <article class="journey-step" data-journey-step><span class="journey-index" aria-hidden="true">03</span><div><h3>Keep the reasoning.</h3><p>Generate reports and retain hash-linked events so a reviewer can inspect how the record was produced.</p></div><div class="journey-detail"><span class="detail-label">Leave with</span><span class="detail-value">Report · event trail · digest</span></div></article>
+        </div>
+        <div class="journey-endnote">The line follows your scroll through the workflow</div>
+      </div>
+    </section>
+
+    <section class="product" id="product">
+      <div class="wrap">
+        <div class="product-head">
+          <div><div class="eyebrow">Inside the workspace</div><h2 class="section-title">A product you can <em>actually inspect.</em></h2></div>
+          <p class="section-copy">Move between the core surfaces. Each screen is a sample view; open the workspace to explore the working prototype.</p>
+        </div>
+        <div class="product-layout">
+          <div>
+            <div class="screen-switcher" role="tablist" aria-label="Workspace screens">
+              <button class="screen-tab" id="tab-registry" type="button" role="tab" aria-selected="true" aria-controls="panel-registry" data-screen="registry"><span><span class="tab-index">01</span> System register</span><span aria-hidden="true">↗</span></button>
+              <button class="screen-tab" id="tab-assessment" type="button" role="tab" aria-selected="false" aria-controls="panel-assessment" data-screen="assessment" tabindex="-1"><span><span class="tab-index">02</span> Assessment</span><span aria-hidden="true">↗</span></button>
+              <button class="screen-tab" id="tab-audit" type="button" role="tab" aria-selected="false" aria-controls="panel-audit" data-screen="audit" tabindex="-1"><span><span class="tab-index">03</span> Audit trail</span><span aria-hidden="true">↗</span></button>
+            </div>
+            <a class="screen-link" id="screen-link" href="app/models.html">Open this screen <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            <p class="screen-context" id="screen-context" aria-live="polite">Sample view · model register</p>
+          </div>
+          <div>
+            <div class="console-frame">
+              <div class="console-toolbar"><div class="console-brand"><span class="console-brand-mark">C</span> COMPLYGUARD / WORKSPACE</div><span class="console-workspace">DEMO WORKSPACE</span></div>
+              <div class="console-layout">
+                <aside class="console-sidebar" aria-hidden="true"><div class="console-org">GOVERNANCE</div><div class="console-nav-item active" id="console-nav-primary">System register</div><div class="console-nav-item" id="console-nav-secondary">Assessments</div><div class="console-nav-item">Reports</div><div class="console-nav-item">Audit trail</div></aside>
+                <div class="console-main">
+                  <div class="console-heading"><h3 id="console-title">System register</h3><span class="console-label">SAMPLE DATA</span></div>
+                  <div class="console-panel" id="panel-registry" role="tabpanel" aria-labelledby="tab-registry" data-panel="registry">
+                    <div class="console-subheading"><span>Systems in scope</span><span>Example records</span></div>
+                    <div class="model-row"><div><div class="model-name">Candidate review assistant</div><div class="model-meta">Employment · EU deployment · Assessment attached</div></div><span class="console-tag">HIGH RISK</span></div>
+                    <div class="model-row"><div><div class="model-name">Customer support summariser</div><div class="model-meta">Customer service · Text generation</div></div><span class="console-tag console-tag--green">REVIEW</span></div>
+                    <div class="model-row"><div><div class="model-name">Internal document search</div><div class="model-meta">Staff productivity · Internal use</div></div><span class="console-tag console-tag--green">REGISTERED</span></div>
+                    <div class="console-foot">Inventory keeps context beside the assessment</div>
+                  </div>
+                  <div class="console-panel" id="panel-assessment" role="tabpanel" aria-labelledby="tab-assessment" data-panel="assessment" hidden>
+                    <div class="console-subheading"><span>Assessment record · CG-017</span><span>Illustrative result</span></div>
+                    <div class="assessment-grid">
+                      <div class="assessment-summary"><small>CLASSIFICATION</small><h4>High risk</h4><p>Employment use · Annex III, section 4</p></div>
+                      <div class="assessment-controls"><small>REVIEW POINTS</small><div class="control-row"><span>Prohibited practice check</span><span>RECORDED</span></div><div class="control-row"><span>Risk management</span><span>REVIEW</span></div><div class="control-row"><span>Human oversight</span><span>REVIEW</span></div></div>
+                    </div>
+                    <div class="console-foot">Classification is a starting point for review, not legal advice</div>
+                  </div>
+                  <div class="console-panel" id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" data-panel="audit" hidden>
+                    <div class="console-subheading"><span>Recorded events</span><span>Illustrative record</span></div>
+                    <table class="audit-table"><thead><tr><th>Event</th><th>Record</th><th>Integrity</th></tr></thead><tbody><tr><td>Assessment saved</td><td>System CG-017</td><td>HASH-LINKED</td></tr><tr><td>Control updated</td><td>Human oversight</td><td>HASH-LINKED</td></tr><tr><td>Report generated</td><td>Assessment CG-017</td><td>HASH-LINKED</td></tr></tbody></table>
+                    <div class="console-foot">Each event can be inspected in the audit view</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="product-note">Illustrative interface · values shown are sample data</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="capabilities" id="capabilities">
+      <div class="wrap">
+        <div class="capabilities-head">
+          <div><div class="eyebrow">What is in the product</div><h2 class="section-title">Tools for the work between <em>policy and proof.</em></h2></div>
+          <p class="section-copy">The workspace connects a small set of practical functions, with each result available for a person to review.</p>
+        </div>
+        <div class="capability-list">
+          <article class="capability"><span class="capability-index">01</span><div><h3>AI system inventory</h3><p>Record models, intended uses and deployment context in a shared register.</p><a href="app/models.html">View the register <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></article>
+          <article class="capability"><span class="capability-index">02</span><div><h3>Risk assessment workflow</h3><p>Evaluate Article 5 and Annex III criteria, then surface relevant review points.</p><a href="app/assessment.html">View assessment <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></article>
+          <article class="capability"><span class="capability-index">03</span><div><h3>Framework mapping</h3><p>Relate assessment areas to ISO/IEC 42001, NIST AI RMF and GDPR references.</p><a href="../docs/API_SPECIFICATION.md">Read the API notes <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></article>
+          <article class="capability"><span class="capability-index">04</span><div><h3>Safety checks and audit events</h3><p>Scan text for selected sensitive patterns and retain hash-linked events for review.</p><a href="app/scanner.html">View the scanner <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="framework-section" id="frameworks">
+      <div class="wrap framework-grid">
+        <div><div class="eyebrow">Designed for cross-functional review</div><h2 class="section-title">One assessment. <em>Clear references.</em></h2><p class="section-copy">Bring system, engineering and governance teams around a single record, then follow the links between controls and the frameworks they support.</p></div>
+        <div>
+          <ul class="framework-list">
+            <li><span class="framework-num">01</span><span><strong>EU AI Act</strong><span>Prohibited practices, high-risk categories and selected obligations.</span></span></li>
+            <li><span class="framework-num">02</span><span><strong>ISO/IEC 42001</strong><span>Management-system references for AI governance work.</span></span></li>
+            <li><span class="framework-num">03</span><span><strong>NIST AI RMF</strong><span>Risk-management function mapping for team review.</span></span></li>
+            <li><span class="framework-num">04</span><span><strong>GDPR Article 22</strong><span>A reference point for decisions based solely on automated processing.</span></span></li>
+          </ul>
+          <p class="framework-caveat">Mappings help teams organise review. They do not establish certification or replace legal advice.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact" id="contact">
+      <div class="wrap contact-grid">
+        <div><div class="eyebrow">Start with a conversation</div><h2 class="section-title">Bring the use case.<br/><em>We’ll map the path.</em></h2><p class="section-copy">Tell us what your team is reviewing. We’ll use the details only to respond to this request.</p><div class="contact-note">A walkthrough is a product conversation, not legal advice or a compliance assessment.</div></div>
+        <form id="contact-form" class="contact-form" novalidate>
+          <label>Your name<input name="name" autocomplete="name" required maxlength="120" /></label>
+          <label>Work email<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
+          <label>Company<input name="company" autocomplete="organization" required maxlength="120" /></label>
+          <label>What would you like to review?<textarea name="interest" maxlength="1500" placeholder="A rough outline is enough."></textarea></label>
+          <label class="contact-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
+          <label class="contact-consent"><input name="consent" type="checkbox" required /><span>I agree that ComplyGuard may use these details to respond to this request. See the <a href="/privacy.html">privacy notice</a>.</span></label>
+          <button type="submit" class="button contact-submit">Request a walkthrough <span aria-hidden="true">↗</span></button>
+          <p id="contact-status" class="contact-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="closing">
+      <div class="wrap closing-inner">
+        <div><div class="eyebrow eyebrow--light">Explore the product</div><h2 class="section-title">Follow a system from <em>first review to record.</em></h2><p>Open the workspace to explore the available screens and sample workflows.</p></div>
+        <div class="closing-actions"><a class="button button--light" href="/workspace/">Open workspace <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8h8m-3-3 3 3-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a><a class="button button--outline" href="/docs/ARCHITECTURE.md">Read technical notes</a></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <a class="brand footer-brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 5.5v13h5.7a6.5 6.5 0 0 0 0-13H6Z" stroke="currentColor" stroke-width="1.7"/><path d="m9 12 1.9 1.9 4.2-4.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="brand-name">ComplyGuard <span>AI</span></span></a>
+        <nav class="footer-links" aria-label="Footer navigation"><a href="/workspace/">Workspace</a><a href="/docs/ARCHITECTURE.md">Architecture</a><a href="/docs/API_SPECIFICATION.md">API notes</a><a href="#contact">Request a walkthrough</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav>
+      </div>
+      <div class="footer-bottom"><p>ComplyGuard supports governance workflows and record preparation. It is not legal advice, a certification, or a guarantee of regulatory compliance. Sample screens use illustrative data.</p><span>© 2026 COMPLYGUARD AI</span></div>
+    </div>
+  </footer>
+
+  <script src="/site.js" defer></script>
+</body>
+</html>

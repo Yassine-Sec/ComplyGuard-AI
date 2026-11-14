@@ -1,0 +1,5 @@
+FROM postgres:16-alpine
+RUN apk add --no-cache age aws-cli
+COPY docker/backup-postgres.sh /usr/local/bin/backup-postgres
+RUN chmod 0755 /usr/local/bin/backup-postgres
+CMD ["/bin/sh", "-c", "while true; do if ! /usr/local/bin/backup-postgres; then echo 'Encrypted backup job failed; the container will retry next interval.' >&2; fi; sleep \"${COMPLYGUARD_BACKUP_INTERVAL_SECONDS:-86400}\"; done"]
