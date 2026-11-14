@@ -169,10 +169,12 @@ def main() -> None:
     parser.add_argument("--email", default="ci-customer@complyguard.invalid")
     parser.add_argument("--password", default="correct-horse-battery-2026")
     parser.add_argument("--existing-account", action="store_true", help="sign into the saved customer and verify persisted records")
+    parser.add_argument("--api-only", action="store_true", help="skip static page checks when targeting the backend directly")
     args = parser.parse_args()
 
     wait_for_health(args.base_url)
-    inspect_public_pages(args.base_url)
+    if not args.api_only:
+        inspect_public_pages(args.base_url)
     if args.existing_account:
         token = sign_in(args.base_url, args.email, args.password)
         verify_workspace(args.base_url, token)

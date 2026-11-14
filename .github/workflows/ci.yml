@@ -152,7 +152,7 @@ jobs:
 
           compose run -d --no-deps --name complyguard-restore-api -p 8001:8000 \
             -e COMPLYGUARD_DATABASE_URL=postgresql://complyguard_app:ci_app_password_2026@postgres:5432/complyguard_restore backend
-          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:8001 --existing-account
+          python scripts/compose_customer_smoke.py --base-url http://127.0.0.1:8001 --existing-account --api-only
 
       - name: Stop Compose integration fixture
         if: always()
