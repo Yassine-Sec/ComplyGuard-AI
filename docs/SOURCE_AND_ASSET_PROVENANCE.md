@@ -15,6 +15,7 @@
 |---|---|---|---|
 | Python standard library | API, SQLite store, tests | Python Software Foundation license | No extra runtime dependency on SQLite deployments |
 | `psycopg[binary,pool]` | New optional PostgreSQL adapter | Declared in `backend/requirements.txt`; verify bundled wheel and transitive licenses from lock/SBOM before release | Generate and retain a dependency lock and SBOM; review binary distribution terms |
+| Moto `server` extra | CI-only S3 API test endpoint, pinned in `.github/workflows/ci.yml`; not used by customer deployments | Test-only dependency, not bundled in runtime images. Verify upstream license and dependency metadata before reuse or redistribution; see [Moto server mode](https://docs.getmoto.org/en/stable/docs/server_mode.html) | Keep isolated to CI and record its exact version in release evidence |
 | AWS CLI (Alpine package) | S3-compatible encrypted backup upload and remote verification | Packaged by Alpine Linux; Apache-2.0 package metadata. Confirm the exact image repository/package at release and include it in the image SBOM | Capture the image digest and package version; review the S3 identity and IAM policy |
 | Nginx Alpine | Frontend container and reverse proxy | Upstream Nginx and Alpine package licenses | Capture exact image digest and SBOM for each release |
 | PostgreSQL 16 Alpine | New Compose database service | PostgreSQL License and Alpine package licenses | Capture image digest and SBOM; keep a supported PostgreSQL major |
