@@ -5,7 +5,7 @@
 
 ## Project source and chain of title
 
-- The workspace had no `.git` directory or remote when this review began. Any Git history started for this baseline records the configured author identity and the tree from that point forward; it cannot prove who originally authored earlier files.
+- The workspace had no `.git` directory or remote when this review began. It now has a private remote at [Yassine-Sec/ComplyGuard-AI](https://github.com/Yassine-Sec/ComplyGuard-AI) with baseline commit `ef665d3` and subsequent engineering commits. This history records the configured Git identity and the tree from the first commit forward; it cannot prove who originally authored earlier files or establish chain of title.
 - No contributor assignment, employment IP clause, contractor transfer, trademark clearance, or third-party asset permission record was found in the repository. The project operator must retain those documents outside this codebase.
 - The prior build floorplan references the Emil Kowalski design engineering skill and taste-skill repository as development aids. They are not installed runtime dependencies and their source is not bundled with the product. Verify exact upstream licensing and preserve notices before copying any skill source or assets into the repository.
 
@@ -28,7 +28,7 @@ The current `frontend/` and `website/` trees contain HTML, CSS, JavaScript, and 
 
 ## Release evidence still required
 
-1. The first local baseline commit records the current tree and configured Git identity; add only the repository owner's verified remote and preserve release tags/signatures before transfer.
+1. Preserve the private GitHub remote and release tags/signatures; confirm whether the buyer receives the repository and access transfer or a reviewed export.
 2. Identify every contributor and obtain written assignment/license evidence for code, logos, copy, fonts, and embedded SVG.
 3. Add exact dependency versions, checksums, container digests, and a machine-generated SBOM to each release.
 4. Self-host or pin CDN dependencies and retain upstream license notices.
