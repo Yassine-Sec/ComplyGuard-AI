@@ -45,6 +45,14 @@ class ModelStatus(str, Enum):
     ARCHIVED = "archived"
 
 
+class LifecycleStatus(str, Enum):
+    DEVELOPMENT = "development"
+    PILOT = "pilot"
+    PRODUCTION = "production"
+    PAUSED = "paused"
+    RETIRED = "retired"
+
+
 class RiskTier(str, Enum):
     UNACCEPTABLE = "UNACCEPTABLE"   # EU AI Act Article 5 (Prohibited)
     HIGH_RISK = "HIGH_RISK"         # EU AI Act Annex III (Strict Requirements)
@@ -103,6 +111,14 @@ class AIModelRecord:
     deployment_type: DeploymentType = DeploymentType.CLOUD_API
     data_classification: DataClassification = DataClassification.INTERNAL
     status: ModelStatus = ModelStatus.IN_ASSESSMENT
+    lifecycle_status: LifecycleStatus = LifecycleStatus.DEVELOPMENT
+    department: str = ""
+    owner_user_id: str = ""
+    data_sources: List[str] = field(default_factory=list)
+    deployment_context: str = ""
+    human_oversight: str = ""
+    last_review_date: Optional[str] = None
+    last_assessment_at: Optional[str] = None
     vendor_risk_score: int = 25
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -133,6 +149,8 @@ class AssessmentResult:
     required_actions: List[str]
     missing_controls: List[Dict[str, str]]
     framework_mapping: Dict[str, Any]
+    rule_engine_version: str = "eu-ai-act-screening-v1"
+    matched_rules: List[Dict[str, str]] = field(default_factory=list)
     evaluated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -148,6 +166,23 @@ class ComplianceReport:
     verification_hash: str = ""
     executive_summary: str = ""
     remediation_roadmap: List[Dict[str, Any]] = field(default_factory=list)
+    provider: str = ""
+    model_version: str = ""
+    report_version: int = 1
+    assessment_version: str = "assessment-schema-v1"
+    rule_engine_version: str = "eu-ai-act-screening-v1"
+    source_catalog_id: str = ""
+    source_revision: str = ""
+    catalog_last_verified_at: Optional[str] = None
+    catalog_review_status: str = "NOT_REVIEWED_BY_COUNSEL"
+    created_by: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    decision_reason: Optional[str] = None
+    review_status: str = "PENDING_HUMAN_REVIEW"
+    data_scope: str = "Configured questionnaire answers for the selected AI system."
+    potentially_relevant_rules: List[Dict[str, str]] = field(default_factory=list)
+    open_findings: List[Dict[str, Any]] = field(default_factory=list)
+    limitations: List[str] = field(default_factory=list)
     issued_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 

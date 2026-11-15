@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..core.security import SecurityManager
 from ..domain.models import (
     AIModelRecord, AuditLogEntry, ComplianceReport, DataClassification,
-    DeploymentType, ModelStatus, PlanTier, Tenant, User, UserRole,
+    DeploymentType, LifecycleStatus, ModelStatus, PlanTier, Tenant, User, UserRole,
 )
 
 
@@ -41,6 +41,8 @@ def _model_from_json(value: str) -> AIModelRecord:
     data["deployment_type"] = DeploymentType(data["deployment_type"])
     data["data_classification"] = DataClassification(data["data_classification"])
     data["status"] = ModelStatus(data["status"])
+    if "lifecycle_status" in data:
+        data["lifecycle_status"] = LifecycleStatus(data["lifecycle_status"])
     return AIModelRecord(**data)
 
 
@@ -271,6 +273,22 @@ class SQLiteStore:
                 "INSERT INTO assessments(id,tenant_id,model_id,result_json,created_at) VALUES(?,?,?,?,?)",
                 (assessment_id, tenant_id, model_id, self._dump(result), now),
             )
+
+    def assessment_for_tenant(self, tenant_id: str, assessment_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT result_json FROM assessments WHERE tenant_id=? AND id=?",
+                (tenant_id, assessment_id),
+            ).fetchone()
+        return json.loads(row["result_json"]) if row else None
+
+    def assessments_for_tenant(self, tenant_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT result_json FROM assessments WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?",
+                (tenant_id, max(1, min(limit, 500))),
+            ).fetchall()
+        return [json.loads(row["result_json"]) for row in rows]
 
     def save_report(self, report: ComplianceReport) -> None:
         with self._connect() as db:

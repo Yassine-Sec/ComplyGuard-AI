@@ -32,6 +32,16 @@ class TestEUAIActEngine(unittest.TestCase):
         self.assertFalse(result.transparency_obligations_met)
         self.assertTrue(any("Article 50" in action for action in result.required_actions))
 
+    def test_findings_include_the_reported_control_answer(self):
+        result = EUAIActEngine.evaluate("test", "tenant", "model", {
+            "annex_3_4_employment_hr": "YES",
+            "ctrl_art_9_risk_management": "PARTIAL",
+        })
+        risk_control = next(item for item in result.missing_controls if item["article"] == "Article 9")
+        self.assertEqual(risk_control["reported_status"], "PARTIAL")
+        prohibited = EUAIActEngine.evaluate("test", "tenant", "model", {"art_5_social_scoring": "YES"})
+        self.assertEqual(prohibited.missing_controls[0]["reported_status"], "YES")
+
     def test_article_5_prohibited_social_scoring(self):
         """Must strictly classify social scoring as UNACCEPTABLE RISK with zero score."""
         answers = {

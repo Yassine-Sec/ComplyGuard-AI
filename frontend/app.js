@@ -5,6 +5,7 @@ const API_BASE = window.COMPLYGUARD_API_BASE_URL ||
 
 let models = [];
 let latestReport = null;
+let editingModelId = null;
 let noticeTimer = 0;
 let accessToken = localStorage.getItem('complyguard_access_token') || '';
 let currentUser = null;
@@ -344,6 +345,23 @@ function readable(value) {
   return String(value || 'UNKNOWN').toLowerCase().split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
+function localDate(value) {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function safeSourceUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && ['eur-lex.europa.eu', 'digital-strategy.ec.europa.eu'].includes(url.hostname)
+      ? url.href
+      : '#';
+  } catch {
+    return '#';
+  }
+}
+
 function statusTone(status) {
   status = String(status || '').toUpperCase();
   if (status === 'HIGH_RISK_FLAGGED' || status === 'PROHIBITED') return 'border-amber-800/60 bg-amber-950 text-amber-300';
@@ -370,10 +388,14 @@ function renderModels(data) {
 
   const grid = document.getElementById('inventory-cards-grid');
   if (grid) grid.innerHTML = models.length ? models.map(model => `<article class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-3">
-    <div class="flex items-start justify-between gap-3"><h3 class="font-semibold text-white">${escapeHtml(model.name)}</h3><span class="px-2 py-0.5 rounded border text-[10px] ${statusTone(model.status)}">${escapeHtml(readable(model.status))}</span></div>
+    <div class="flex items-start justify-between gap-3"><h3 class="font-semibold text-white">${escapeHtml(model.name)}</h3><span class="px-2 py-0.5 rounded border text-[10px] ${statusTone(model.status)}">${escapeHtml(readable(model.lifecycle_status || 'development'))}</span></div>
     <p class="text-xs text-zinc-400">${escapeHtml(model.purpose || 'Purpose not provided')}</p>
     <div class="text-[11px] text-zinc-400">${escapeHtml(model.provider)} · ${escapeHtml(model.version || 'Version not set')} · ${escapeHtml(readable(model.deployment))}</div>
-    <button data-action="assess-model" data-model-id="${escapeHtml(model.id)}" class="interactive-btn px-3 py-2 rounded-lg bg-zinc-800 text-xs text-white hover:bg-zinc-700">Start assessment</button>
+    <dl class="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-zinc-800 pt-3 text-[11px]"><div><dt class="text-zinc-500">Department</dt><dd class="mt-0.5 text-zinc-300">${escapeHtml(model.department || 'Not set')}</dd></div><div><dt class="text-zinc-500">Owner</dt><dd class="mt-0.5 text-zinc-300">${escapeHtml(model.owner_name || model.owner_email || 'Not assigned')}</dd></div><div><dt class="text-zinc-500">Last assessment</dt><dd class="mt-0.5 text-zinc-300">${escapeHtml(localDate(model.last_assessment_at))}</dd></div><div><dt class="text-zinc-500">Last human review</dt><dd class="mt-0.5 text-zinc-300">${escapeHtml(localDate(model.last_review_date))}</dd></div></dl>
+    ${model.data_sources?.length ? `<div class="text-[11px] text-zinc-400"><span class="text-zinc-500">Data sources</span><p class="mt-1">${model.data_sources.map(escapeHtml).join(' · ')}</p></div>` : ''}
+    ${model.deployment_context ? `<p class="text-[11px] leading-relaxed text-zinc-400"><span class="text-zinc-500">Context</span><br>${escapeHtml(model.deployment_context)}</p>` : ''}
+    ${model.human_oversight ? `<p class="text-[11px] leading-relaxed text-zinc-400"><span class="text-zinc-500">Oversight</span><br>${escapeHtml(model.human_oversight)}</p>` : ''}
+    <div class="flex flex-wrap gap-2"><button data-action="edit-model" data-model-id="${escapeHtml(model.id)}" class="interactive-btn px-3 py-2 rounded-lg border border-zinc-700 bg-zinc-950 text-xs text-zinc-200 hover:border-zinc-500">Edit record</button><button data-action="assess-model" data-model-id="${escapeHtml(model.id)}" class="interactive-btn px-3 py-2 rounded-lg bg-zinc-800 text-xs text-white hover:bg-zinc-700">Start assessment</button></div>
   </article>`).join('') : '<p class="text-sm text-zinc-400">No systems registered yet.</p>';
 
   const select = document.getElementById('wizard-model-select');
@@ -427,7 +449,7 @@ function renderReports(data) {
   if (!latestReport?.id || !reports.some(report => report.id === latestReport.id)) latestReport = reports[0];
   list.innerHTML = reports.map(report => `<article class="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900/80 p-4 sm:flex-row sm:items-center sm:justify-between">
     <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><h3 class="font-semibold text-zinc-100">${escapeHtml(report.model_name || 'AI system review')}</h3><span class="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-mono text-emerald-300">${escapeHtml(report.report_number)}</span></div>
-      <p class="mt-1 break-all text-[11px] text-zinc-400">${escapeHtml(readable(report.risk_tier))} · ${Number(report.compliance_score).toFixed(1)} / 100 · ${escapeHtml(new Date(report.issued_at).toLocaleString())}</p></div>
+      <p class="mt-1 break-all text-[11px] text-zinc-400">${escapeHtml(readable(report.risk_tier))} · ${Number(report.compliance_score).toFixed(1)} / 100 · ${escapeHtml(new Date(report.issued_at).toLocaleString())}</p><p class="mt-1 text-[10px] text-zinc-500">${escapeHtml(readable(report.review_status))} · ${Number(report.open_findings_count || 0)} open findings · ${escapeHtml(report.source_revision || 'Source revision not recorded')}</p></div>
     <button type="button" data-action="print-report" data-report-id="${escapeHtml(report.id)}" class="interactive-btn shrink-0 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 hover:border-emerald-700">Open printable report ↗</button>
   </article>`).join('');
 }
@@ -438,8 +460,34 @@ async function loadReports() {
   return data;
 }
 
+function renderRegulatoryCatalog(catalog) {
+  document.getElementById('regulatory-version').innerHTML = `<span class="block">v${escapeHtml(catalog.catalog_version)}</span><span class="mt-1 block break-all font-mono text-[10px] text-zinc-500">${escapeHtml(catalog.catalog_id)}</span>`;
+  document.getElementById('regulatory-revision').innerHTML = `<span class="block break-all font-mono text-xs">${escapeHtml(catalog.source_revision)}</span><span class="mt-1 block text-[10px] text-zinc-500">Last checked ${escapeHtml(catalog.last_verified_at)}</span>`;
+  document.getElementById('regulatory-review').textContent = readable(catalog.review_status);
+  const source = document.getElementById('regulatory-primary-source');
+  source.href = safeSourceUrl(catalog.source_url);
+  const timeline = document.getElementById('regulatory-timeline');
+  const entries = [...(catalog.entries || [])].sort((first, second) => String(first.effective_date || '9999').localeCompare(String(second.effective_date || '9999')));
+  timeline.innerHTML = entries.map(entry => `<article class="grid gap-3 p-5 sm:grid-cols-[110px_1fr] sm:gap-6 sm:p-6">
+    <div class="font-mono text-sm text-emerald-300">${escapeHtml(entry.effective_date || 'Date not set')}<span class="mt-1 block text-[10px] uppercase tracking-wide text-zinc-500">Effective date</span></div>
+    <div class="relative border-l border-zinc-800 pl-5 before:absolute before:-left-[5px] before:top-1 before:h-2 before:w-2 before:rounded-full before:bg-emerald-500/80">
+      <div class="flex flex-wrap items-center gap-2"><h3 class="font-medium text-zinc-100">${escapeHtml(entry.title)}</h3><span class="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-400">${escapeHtml(entry.requirement_id)}</span></div>
+      <p class="mt-1 text-xs text-zinc-300">${escapeHtml(entry.provision)}</p>
+      <p class="mt-2 max-w-3xl text-xs leading-relaxed text-zinc-400">${escapeHtml(entry.scope)}</p>
+      <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-zinc-500"><span>Published: ${escapeHtml(entry.publication_date || 'Not recorded')}</span><span>Legal review: ${escapeHtml(readable(entry.review_status))}</span><a class="text-emerald-300 hover:text-emerald-200" href="${escapeHtml(safeSourceUrl(entry.source_url))}" target="_blank" rel="noopener noreferrer">Source provision ↗</a></div>
+    </div>
+  </article>`).join('') || '<p class="p-6 text-sm text-zinc-400">No timeline entries are available.</p>';
+  document.getElementById('regulatory-limitations').textContent = (catalog.limitations || []).join(' ');
+}
+
+async function loadRegulatoryCatalog() {
+  const catalog = await api('/regulatory/catalog');
+  renderRegulatoryCatalog(catalog);
+  return catalog;
+}
+
 function switchView(viewId) {
-  const views = ['overview', 'assessment', 'guardrails', 'reports', 'audit', 'inventory'];
+  const views = ['overview', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'inventory'];
   views.forEach(view => {
     document.getElementById(`view-${view}`)?.classList.add('hidden');
     const button = document.getElementById(`nav-${view}`);
@@ -454,6 +502,7 @@ function switchView(viewId) {
   if (viewId === 'audit') loadAuditLogs().catch(error => notifyUser(`Could not load audit events: ${error.message}`, 'error'));
   if (viewId === 'inventory') loadModels().catch(error => notifyUser(`Could not load registry: ${error.message}`, 'error'));
   if (viewId === 'reports') loadReports().catch(error => notifyUser(`Could not load reports: ${error.message}`, 'error'));
+  if (viewId === 'regulatory') loadRegulatoryCatalog().catch(error => notifyUser(`Could not load regulatory sources: ${error.message}`, 'error'));
 }
 
 function recalculateWizard() {
@@ -552,6 +601,9 @@ function showDossier(result) {
   document.getElementById('dossier-report-number').textContent = `Report ${latestReport.report_number}`;
   const risk = readable(result.risk_tier);
   const actions = (result.required_actions || []).map(action => `<li class="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-zinc-300">${escapeHtml(action)}</li>`).join('');
+  const provenance = result.provenance || {};
+  const rules = (provenance.matched_rules || []).map(rule => `<li class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-zinc-200">${escapeHtml(rule.title)}</strong><span class="font-mono text-[10px] text-emerald-300">${escapeHtml(rule.provision)}</span></div><p class="mt-1 text-zinc-400">${escapeHtml(rule.basis)}</p><a class="mt-2 inline-block text-[10px] text-emerald-300" href="${escapeHtml(safeSourceUrl(rule.source_url))}" target="_blank" rel="noopener noreferrer">Official source ↗</a></li>`).join('');
+  const findings = (provenance.open_findings || []).map(finding => `<li class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="flex flex-wrap justify-between gap-2"><strong class="text-zinc-200">${escapeHtml(finding.control)}</strong><span class="text-[10px] text-amber-300">${escapeHtml(finding.severity)} · ${escapeHtml(finding.status)}</span></div><p class="mt-1 text-zinc-400">${escapeHtml(finding.article)} · Answer: ${escapeHtml(finding.reported_status || 'not recorded')} · ${escapeHtml(finding.action || '')}</p><a class="mt-2 inline-block text-[10px] text-emerald-300" href="${escapeHtml(safeSourceUrl(finding.source_url))}" target="_blank" rel="noopener noreferrer">Official source ↗</a></li>`).join('');
   document.getElementById('dossier-modal-content').innerHTML = `
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="text-[10px] uppercase text-zinc-500">Risk classification</div><div class="mt-1 font-semibold text-white">${escapeHtml(risk)}</div></div>
@@ -559,6 +611,9 @@ function showDossier(result) {
       <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="text-[10px] uppercase text-zinc-500">Assessment ID</div><div class="mt-1 break-all font-mono text-[10px] text-zinc-300">${escapeHtml(result.assessment_id)}</div></div>
     </div>
     <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-4"><h4 class="font-semibold text-white">Assessment summary</h4><p class="mt-2 leading-relaxed text-zinc-300">${escapeHtml(latestReport.executive_summary)}</p></div>
+    <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><h4 class="font-semibold text-white">Assessment provenance</h4><p class="mt-1 text-[11px] text-zinc-400">${escapeHtml(provenance.assessment_version)} · ${escapeHtml(provenance.rule_engine_version)} · source ${escapeHtml(provenance.source_revision)}</p></div><span class="rounded border border-amber-900/70 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-200">${escapeHtml(readable(provenance.review_status))}</span></div><p class="mt-2 text-[11px] text-zinc-500">Created ${escapeHtml(localDate(provenance.created_at))} · Human review is not yet recorded · Catalog last verified ${escapeHtml(provenance.catalog_last_verified_at)}</p><p class="mt-2 text-xs leading-relaxed text-zinc-400">${escapeHtml(provenance.explanation)}</p><p class="mt-2 text-[10px] text-zinc-500">${(provenance.limitations || []).map(item => escapeHtml(item)).join(' ')}</p></div>
+    ${rules ? `<div><h4 class="mb-2 font-semibold text-white">Potential source flags</h4><ul class="space-y-2">${rules}</ul></div>` : ''}
+    ${findings ? `<div><h4 class="mb-2 font-semibold text-white">Open control findings</h4><ul class="space-y-2">${findings}</ul></div>` : ''}
     <div><h4 class="mb-2 font-semibold text-white">Required follow-up</h4><ul class="space-y-2">${actions || '<li class="text-zinc-400">No follow-up items returned.</li>'}</ul></div>
     <div class="rounded-lg border border-dashed border-zinc-700 bg-zinc-950 p-3"><div class="text-[10px] uppercase text-zinc-500">Report verification digest</div><code class="mt-1 block break-all text-[10px] text-emerald-300">${escapeHtml(latestReport.verification_hash)}</code></div>`;
   const modal = document.getElementById('dossier-modal');
@@ -726,10 +781,38 @@ function closePricingModal() {
 }
 
 function openAddModelModal() {
+  editingModelId = null;
+  document.getElementById('model-form')?.reset();
+  document.getElementById('model-modal-title').textContent = 'Catalog an AI system';
+  document.getElementById('model-save-button').textContent = 'Save system';
   const modal = document.getElementById('model-modal');
   modal.classList.remove('hidden');
   modal.classList.add('flex');
   document.querySelector('#model-form [name="name"]')?.focus();
+}
+
+function editModel(modelId) {
+  const model = models.find(item => item.id === modelId);
+  if (!model) return notifyUser('This AI system is no longer available in the workspace.', 'error');
+  editingModelId = model.id;
+  const form = document.getElementById('model-form');
+  form.elements.name.value = model.name || '';
+  form.elements.provider.value = model.provider || '';
+  form.elements.base_model_version.value = model.version || '';
+  form.elements.deployment_type.value = model.deployment || 'cloud_api';
+  form.elements.data_classification.value = model.classification || 'internal';
+  form.elements.department.value = model.department || '';
+  form.elements.lifecycle_status.value = model.lifecycle_status || 'development';
+  form.elements.business_purpose.value = model.purpose || '';
+  form.elements.data_sources_text.value = (model.data_sources || []).join('\n');
+  form.elements.deployment_context.value = model.deployment_context || '';
+  form.elements.human_oversight.value = model.human_oversight || '';
+  document.getElementById('model-modal-title').textContent = 'Update AI system record';
+  document.getElementById('model-save-button').textContent = 'Update system';
+  const modal = document.getElementById('model-modal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  form.elements.name.focus();
 }
 
 function closeAddModelModal() {
@@ -746,8 +829,13 @@ async function saveModel(event) {
   button.textContent = 'Saving…';
   try {
     const payload = Object.fromEntries(new FormData(form).entries());
-    const result = await api('/models', { method: 'POST', body: JSON.stringify(payload) });
+    payload.data_sources = String(payload.data_sources_text || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    delete payload.data_sources_text;
+    const route = editingModelId ? `/models/${encodeURIComponent(editingModelId)}` : '/models';
+    const result = await api(route, { method: editingModelId ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    editingModelId = null;
     form.reset();
+    document.getElementById('model-modal-title').textContent = 'Catalog an AI system';
     closeAddModelModal();
     await loadModels();
     await loadAuditLogs();
@@ -756,7 +844,7 @@ async function saveModel(event) {
     notifyUser(`Could not save system: ${error.message}`, 'error');
   } finally {
     button.disabled = false;
-    button.textContent = 'Save system';
+    button.textContent = editingModelId ? 'Update system' : 'Save system';
   }
 }
 
@@ -810,7 +898,7 @@ async function initializeWorkspace() {
     await Promise.all([loadModels(), loadAuditLogs(), loadReports()]);
     billingStatus = await api('/billing/status');
     const targetView = new URLSearchParams(location.search).get('view');
-    if (['overview', 'inventory', 'assessment', 'guardrails', 'reports', 'audit'].includes(targetView)) switchView(targetView);
+    if (['overview', 'inventory', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit'].includes(targetView)) switchView(targetView);
     const checkoutState = new URLSearchParams(location.search).get('checkout');
     if (checkoutState === 'success') notifyUser('Payment received. The subscription will update after the verified billing event arrives.');
     if (checkoutState) history.replaceState({}, '', location.pathname);
@@ -827,6 +915,7 @@ function bindWorkspaceActions() {
     'open-pricing': openPricingModal,
     'open-account': openAccountSettings,
     'open-model': openAddModelModal,
+    'edit-model': element => editModel(element.dataset.modelId),
     'open-guide': openWorkspaceGuide,
     'start-assessment': startNewAssessment,
     'download-latest-report': downloadLatestDossier,

@@ -4,10 +4,13 @@ This is a screening aid, not a full statutory implementation or legal opinion.
 """
 from typing import Dict, List, Any, Optional, Tuple
 from ..domain.models import RiskTier, ComplianceFramework, AssessmentResult
+from .regulatory_catalog import EUR_LEX_URL
 
 
 class EUAIActEngine:
     """Applies configured questionnaire rules and returns screening flags."""
+
+    VERSION = "eu-ai-act-screening-v1"
 
     # Article 5 Prohibited Practices (Unacceptable Risk)
     PROHIBITION_CRITERIA = {
@@ -144,6 +147,50 @@ class EUAIActEngine:
     }
 
     @classmethod
+    def matched_rules(cls, answers: Dict[str, Any]) -> List[Dict[str, str]]:
+        """Return configured rules triggered by answers, for review rather than legal classification."""
+        matched: List[Dict[str, str]] = []
+        for rule_id, rule in cls.PROHIBITION_CRITERIA.items():
+            if answers.get(rule_id) in (True, "YES"):
+                matched.append({
+                    "rule_id": rule_id,
+                    "provision": rule["article"],
+                    "title": rule["title"],
+                    "basis": rule["description"],
+                    "source_url": EUR_LEX_URL,
+                    "match_type": "potential_screening_flag",
+                })
+        for rule_id, rule in cls.HIGH_RISK_ANNEX_III.items():
+            if answers.get(rule_id) in (True, "YES"):
+                matched.append({
+                    "rule_id": rule_id,
+                    "provision": rule["clause"],
+                    "title": rule["category"],
+                    "basis": rule["description"],
+                    "source_url": EUR_LEX_URL,
+                    "match_type": "potential_screening_flag",
+                })
+        if answers.get("interacts_directly_with_humans") in (True, "YES"):
+            matched.append({
+                "rule_id": "art_50_human_ai_interaction",
+                "provision": "EU AI Act Article 50(1)",
+                "title": "Human interaction transparency review",
+                "basis": "The system is reported to interact directly with people; confirm which transparency duties apply to its intended use and role.",
+                "source_url": EUR_LEX_URL,
+                "match_type": "potential_review_topic",
+            })
+        if answers.get("generates_synthetic_content") in (True, "YES"):
+            matched.append({
+                "rule_id": "art_50_synthetic_content",
+                "provision": "EU AI Act Article 50(2)–(4)",
+                "title": "Synthetic content transparency review",
+                "basis": "The system is reported to generate synthetic content; confirm the applicable marking and disclosure duties and transitional dates.",
+                "source_url": EUR_LEX_URL,
+                "match_type": "potential_review_topic",
+            })
+        return matched
+
+    @classmethod
     def evaluate(
         cls,
         assessment_id: str,
@@ -175,8 +222,10 @@ class EUAIActEngine:
                     "Pause any planned deployment or use while qualified counsel reviews the identified flag and any applicable exceptions.",
                     "Have qualified counsel determine the applicable legal obligations and next steps for this system."
                 ],
-                missing_controls=[{"control": h["title"], "article": h["article"], "severity": "PROHIBITED"} for h in prohibited_hits],
-                framework_mapping={"EU_AI_ACT": "PROHIBITED_ARTICLE_5", "ISO_42001": "NON_COMPLIANT_CLAUSE_6"}
+                missing_controls=[{"control": h["title"], "article": h["article"], "severity": "PROHIBITED", "reported_status": "YES"} for h in prohibited_hits],
+                framework_mapping={"EU_AI_ACT": "PROHIBITED_ARTICLE_5", "ISO_42001": "NON_COMPLIANT_CLAUSE_6"},
+                rule_engine_version=cls.VERSION,
+                matched_rules=cls.matched_rules(answers),
             )
 
         # Step 2: Check Annex III High-Risk Classification
@@ -218,6 +267,7 @@ class EUAIActEngine:
                     "control": ctrl["name"],
                     "article": ctrl["article"],
                     "severity": "MEDIUM",
+                    "reported_status": "PARTIAL",
                     "action": f"Elevate {ctrl['name']} from Partial to Fully Documented."
                 })
             else:
@@ -225,6 +275,7 @@ class EUAIActEngine:
                     "control": ctrl["name"],
                     "article": ctrl["article"],
                     "severity": "HIGH" if risk_tier == RiskTier.HIGH_RISK else "LOW",
+                    "reported_status": "NO",
                     "action": f"Establish mandatory protocol for {ctrl['name']} ({ctrl['article']})."
                 })
 
@@ -281,5 +332,7 @@ class EUAIActEngine:
                     "functions": ["GOVERN: 85%", "MAP: 90%", "MEASURE: 75%", "MANAGE: 80%"],
                     "maturity_tier": "Tier 3 (Repeatable)" if compliance_score > 70 else "Tier 2 (Risk Informed)"
                 }
-            }
+            },
+            rule_engine_version=cls.VERSION,
+            matched_rules=cls.matched_rules(answers),
         )

@@ -26,14 +26,17 @@ All routes in this section require an authenticated session. A user's tenant is 
 
 | Method and route | Behavior |
 | --- | --- |
-| GET /models | Lists the current workspace's AI system records. |
-| POST /models | Adds an AI system, subject to the current plan's model limit. |
-| POST /assessments/evaluate | Requires an owned model and every configured screening/control answer. Returns the deterministic screening result and creates a persistent assessment, printable report, and audit event. |
-| GET /reports/{report_id}/printable | Returns printable HTML only when the report belongs to the current workspace. |
+| GET /models | Lists current-workspace AI-system records, including lifecycle, owner, department, data profile, context, oversight, and review timestamps. |
+| POST /models | Adds an AI system, subject to the current plan's model limit; owner is assigned from the authenticated user. |
+| PATCH /models/{model_id} | Updates validated inventory fields for a system in the current workspace. Owner reassignment and human-review dates are not accepted. Lifecycle transitions are recorded in the audit chain. |
+| GET /regulatory/catalog | Returns the authenticated, versioned EU AI Act timeline snapshot and its official source references. The catalog is explicitly not a complete or counsel-reviewed requirements library. |
+| GET /assessments | Lists assessment summaries for the current workspace. |
+| GET /assessments/{assessment_id} | Returns a saved assessment snapshot only when it belongs to the current workspace. |
+| POST /assessments/evaluate | Requires a workspace-owned model and every configured screening/control answer. Returns a deterministic screening result with input snapshot, rule-engine and source-catalog versions, flags, open findings, and human-review status; saves an assessment, printable report, and audit event. |
+| GET /reports | Lists saved report summaries and review/source provenance for the current workspace, newest first. |
+| GET /reports/{report_id}/printable | Returns printable HTML only when the report belongs to the current workspace, with its source snapshot and review limitations. |
 | POST /guardrails/scan | Scans at most 50,000 characters for configured patterns and records summary metadata without intentionally retaining the submitted text. |
 | GET /audit/logs | Returns current-workspace events and recalculates the workspace hash chain. |
-| GET /reports | Lists saved report summaries for the current workspace, newest first. |
-| GET /reports/{report_id}/printable | Returns printable HTML only when the report belongs to the current workspace. The browser supplies its bearer token before opening the print view. |
 | GET /account/export | Owner/admin export without password hashes. |
 | POST /account/delete | Owner only. Requires the current password and exact workspace name; permanently cascades deletion. |
 
@@ -62,6 +65,8 @@ The default API deployment is same-origin behind Nginx, whose HTTP listener need
 ## Important product limits
 
 - The questionnaire covers a configured subset of screening questions. It does not determine legal status or establish full EU AI Act compliance.
+- The catalog is a small versioned timeline snapshot. It does not contain complete provision-level requirements, automatic change monitoring, legal review, or a system-specific applicability decision.
+- Assessment findings are suggestions for human review. Evidence attachments, assigned tasks, approval/decision workflows, and date-stamped review decisions are not yet implemented.
 - Scanner coverage is pattern-based and can miss or misclassify input.
 - Framework mapping values are illustrative references, not independent framework audits.
 - Hash-linked audit records provide database-level tamper evidence, not externally immutable logging or SOC 2 certification.

@@ -16,10 +16,11 @@ Preserve one visual identity across marketing, workspace, privacy, terms, and fu
 | Paper | `#f2f0e9` | Public and document surfaces |
 | Paper light | `#faf9f5` | Cards and forms |
 | Ink | `#1e2a24` | Primary text |
-| Muted | `#69736b` | Supporting text |
+| Muted | `#465148` | Supporting text, chosen for readable contrast on paper surfaces |
 | Forest | `#21372c` | Brand surface and primary action |
 | Forest soft | `#314b3d` | Secondary brand surface |
-| Clay | `#bd5b40` | Editorial emphasis and focus accent |
+| Clay | `#bd5b40` | Editorial emphasis and warm accent |
+| Focus ring | `#21372c` | Keyboard focus on light surfaces; light paper ring on dark surfaces |
 | Line | `#d7d5cc` | Quiet borders |
 | Display / body / detail | Instrument Serif / Manrope / IBM Plex Mono | Consistent typographic hierarchy |
 
@@ -78,15 +79,16 @@ Customer interviews run alongside v1.1–v1.4; do not wait for v2.0 to validate 
 ## 2. Current verified baseline
 
 - Password registration/sign-in, revocable bearer sessions, minimal role checks, tenant-scoped API, and SQLite persistence are implemented. This is not yet enterprise identity: MFA, passkeys, SSO, full role administration, and cookie-based sessions are not implemented. The browser currently stores its bearer token in `localStorage`; replace this as part of the secure-session phase.
-- The product has an AI-system register, configured questionnaire screening, pattern-based text scanner, printable reports, workspace export/deletion, lead capture, and a chained audit record. This is a focused prototype, not a complete regulatory engine or AI-safety test suite.
-- Earlier Docker/Nginx and browser smoke evidence applies to the prior SQLite deployment configuration. The latest local verification completed 48 backend tests (7 native-database tests skipped) and three Node syntax checks. GitHub Actions run [43625750932](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/43625750932) passed all 48 tests with no skips against PostgreSQL 16, including RLS, forced connection reuse, concurrent pool reads, backup-role restrictions, and isolated migration verification. It migrated a synthetic two-tenant SQLite fixture to a disposable target, discarded the target, verified the source file remained unchanged, and repeated the copy into the Compose database. The authenticated customer/report/audit path, cross-tenant denial, and persistence after API restart passed. The run also uploaded an age-encrypted dump to a temporary Moto S3 endpoint, verified it remotely, restored to an empty database, compared all 12 table fingerprints, read customer data through the restored API, and started the continuous backup sidecar through its successful archive and healthy status.
+- The product has tenant-scoped AI-system inventory metadata (owner, department, lifecycle, data sources, deployment context, and oversight notes), validated inventory updates with audited lifecycle transitions, saved assessment snapshots with rule/source versions, potential flags and reported control answers, open findings, a versioned EU AI Act timeline snapshot, printable provenance reports, workspace export/deletion, lead capture, and chained audit records. This is still a partial governance workflow, not a complete regulatory engine or AI-safety test suite; human decisions, tasks, evidence attachments, and approval workflow are not implemented.
+- Earlier Docker/Nginx and browser smoke evidence applies to the prior SQLite deployment configuration. The current local verification completed 52 backend tests (7 native-database tests skipped) and three Node syntax checks, including inventory metadata/update, assessment provenance, source timeline, tenant isolation, and report-safety coverage. The prior baseline GitHub Actions run [43626241437](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/43626241437) at `d6ddfef` passed 48 tests with no skips against PostgreSQL 16, including RLS, forced connection reuse, concurrent pool reads, backup-role restrictions, and isolated migration verification. That run migrated a synthetic two-tenant SQLite fixture to a disposable target, discarded the target, verified the source file remained unchanged, and repeated the copy into the Compose database. The authenticated customer/report/audit path, cross-tenant denial, and persistence after API restart passed. The run also uploaded an age-encrypted dump to a temporary Moto S3 endpoint, verified it remotely, restored to an empty database, compared all 12 table fingerprints, read customer data through the restored API, and started the continuous backup sidecar through its successful archive and healthy status. The new governance-workflow changes need their own CI run after push.
+- The design/accessibility gate was also run against the public marketing page and the signed-out workspace screen. After addressing text contrast, keyboard focus, small touch targets, and tablet navigation, the public page gate remains `OPEN` with 99 findings in its final bounded round. Its remaining issues include section-height/spacing consistency, split-grid alignment, and several heuristic warnings around the intentionally illustrative customer UI; this is a known design review item, not a release-readiness pass. The generated gate report is local-only and excluded from Git.
 - No public deployment, real production bucket/credentials, production-customer-shaped data migration or live cutover/rollback, legal review, independent penetration test, customer, or revenue evidence is present. The CI S3 endpoint is an emulator, so deployment-provider IAM, SSE, lifecycle, and real-provider recovery still need verification.
 
 ## 3. Build sequence and acceptance gates
 
 ### Phase 0 — Source and security baseline (P0; in progress)
 
-**Implemented in this workspace:** first-party inline scripts and event handlers are externalized; Nginx `script-src` disallows `unsafe-inline`; backend responses now add security headers; dynamic API-rendered content has source regression checks; JWT base64url decoding rejects non-canonical aliases; 48 backend tests pass locally with 7 server-specific PostgreSQL skips; CI passes all 48 tests against PostgreSQL 16 and exercises the Compose customer route through Nginx.
+**Implemented in this workspace:** first-party inline scripts and event handlers are externalized; Nginx `script-src` disallows `unsafe-inline`; backend responses now add security headers; dynamic API-rendered content has source regression checks; JWT base64url decoding rejects non-canonical aliases; the current local run passes 52 backend tests with 7 server-specific PostgreSQL skips and three Node syntax checks; the prior CI baseline passes all 48 tests against PostgreSQL 16 and exercises the Compose customer route through Nginx. Current uncommitted changes require their own CI run.
 
 **Still to build/configure:** preserve CI evidence; finish the dependency/asset/ownership inventory and source assignments; move deployment secrets to an operator-controlled secret store. Keep the backend port private.
 
@@ -128,19 +130,25 @@ Deliver this in three separately testable slices so a failed identity rollout ca
 
 ### Phase 2 — AI inventory and lifecycle
 
-**Build:** organization AI inventory and model registry; provider/model/version records; vendor management; owner and department; purpose, data sources and sensitivity, deployment context, human oversight, lifecycle state and change history; policy references; and structured system documentation.
+**Implemented as an MVP slice:** workspace AI-system records include provider/model version, owner, department, purpose, data sources/sensitivity, deployment context, human-oversight notes, lifecycle state, last assessment/review date, and authenticated update validation. Lifecycle changes create an audit event with previous and new state. API and browser tests cover metadata persistence and cross-tenant update denial.
+
+**Still to build:** owner reassignment with role checks, organization membership, vendor inventory, policy references, structured system documentation, approvals for sensitive changes, and a queryable change-history view. The current owner is the user who created the record; human review dates are intentionally not editable through the inventory endpoint.
 
 **Accept when:** every field is tenant-scoped, role-checked, validated, audited, exportable, deletable, and covered by API/UI tests. Existing system records migrate without silently losing fields.
 
 ### Phase 3 — Explainable risk management
 
-**Build:** versioned, explicit scoring inputs for intended purpose, data sensitivity, affected people, human oversight, deployment context, capabilities, harm, and security exposure; four clearly labelled internal risk bands; findings, mitigation actions, risk acceptance authority, and time/history views.
+**Implemented as an MVP slice:** the configured questionnaire records its answer snapshot, assessment schema version, deterministic rule-engine version, source-catalog version/revision, triggered source flags, control findings with the reported answer, suggested action, and a pending-human-review state. Tenant-scoped assessment detail/list routes and report provenance are covered by persistence and isolation tests.
+
+**Still to build:** richer affected-person and harm inputs, independent scoring calibration, mitigation tasks, reviewer assignment, risk acceptance/rejection, recorded decision reasons and next-review dates, version comparison/history UI, and separate approvals for high-impact decisions.
 
 **Accept when:** each score has a reproducible explanation and engine version; human overrides require identity, reason, and audit event; no band is presented as a legal determination.
 
 ### Phase 4 — Regulatory intelligence
 
-**Build:** separate requirement sets and assessments for the EU AI Act, ISO/IEC 42001, NIST AI RMF, and GDPR; authoritative source URL, jurisdiction, provision identifier, publication/effective dates, source snapshot, version, applicability, and review state; change detection creates a human-reviewed candidate update rather than silently changing a live rule.
+**Implemented as an MVP slice:** an authenticated EU AI Act timeline snapshot records catalog ID/version, source revision, official URLs, provisions, publication/effective dates, scope notes, last-verified date, and the explicit `NOT_REVIEWED_BY_COUNSEL` state. The screen sorts milestones by effective date. Assessment and printable report records carry the exact catalog/rule versions used.
+
+**Still to build:** a complete source-reviewed provision-level requirement set, jurisdiction and actor applicability logic, coverage and exceptions, change detection, reviewed rule update proposals, and distinct requirement sets for ISO/IEC 42001, NIST AI RMF, and GDPR. The current snapshot is planning context only; no automated legal applicability determination is made.
 
 **Accept when:** each requirement is traceable to an authoritative source and exact edition; framework assessments are not copied from a single questionnaire; updates are diffable, testable, rollbackable, and reviewed by a qualified subject-matter owner. The rule set remains explicitly partial until counsel validates its coverage.
 

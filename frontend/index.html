@@ -129,7 +129,7 @@
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
         }
     </style>
-    <link rel="stylesheet" href="workspace.css?v=20261113.2">
+    <link rel="stylesheet" href="workspace.css?v=20261115.1">
 </head>
 <body class="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-400 auth-pending">
 
@@ -223,6 +223,7 @@
                     <button data-action="switch-view" data-view="overview" id="nav-overview" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800 text-white">Overview</button>
                     <button data-action="switch-view" data-view="inventory" id="nav-inventory" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Model Registry</button>
                     <button data-action="switch-view" data-view="assessment" id="nav-assessment" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">AI Act Wizard</button>
+                    <button data-action="switch-view" data-view="regulatory" id="nav-regulatory" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Regulatory Center</button>
                     <button data-action="switch-view" data-view="guardrails" id="nav-guardrails" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">PII & Safety Scanner</button>
                     <button data-action="switch-view" data-view="reports" id="nav-reports" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Reports</button>
                     <button data-action="switch-view" data-view="audit" id="nav-audit" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Audit Trail</button>
@@ -232,6 +233,7 @@
                     <option value="overview">Overview</option>
                     <option value="inventory">Registry</option>
                     <option value="assessment">Assessment</option>
+                    <option value="regulatory">Regulatory</option>
                     <option value="guardrails">Scanner</option>
                     <option value="reports">Reports</option>
                     <option value="audit">Audit</option>
@@ -697,6 +699,28 @@
             <div id="report-list" class="space-y-3" aria-live="polite"><p class="text-sm text-zinc-400">Loading workspace reports…</p></div>
         </div>
 
+        <div id="view-regulatory" class="hidden space-y-6">
+            <section class="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/80">
+                <div class="border-b border-zinc-800 p-5 sm:p-7">
+                    <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                        <div class="max-w-2xl">
+                            <span class="text-[10px] font-mono uppercase tracking-[.18em] text-emerald-300">SOURCE REGISTER / EU AI ACT</span>
+                            <h2 class="mt-2 text-2xl font-semibold tracking-tight text-white">Regulatory timeline</h2>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">A versioned timeline for planning review. Dates do not determine whether a specific system or organization is in scope.</p>
+                        </div>
+                        <a id="regulatory-primary-source" href="https://eur-lex.europa.eu/eli/reg/2024/1689" target="_blank" rel="noopener noreferrer" class="interactive-btn inline-flex w-fit items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-emerald-700">Open official Regulation <span aria-hidden="true">↗</span></a>
+                    </div>
+                    <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div class="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3"><span class="text-[10px] uppercase tracking-wide text-zinc-500">Catalog version</span><p id="regulatory-version" class="mt-1 font-mono text-sm text-zinc-200">Loading…</p></div>
+                        <div class="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3"><span class="text-[10px] uppercase tracking-wide text-zinc-500">Source snapshot</span><p id="regulatory-revision" class="mt-1 font-mono text-sm text-zinc-200">—</p></div>
+                        <div class="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3"><span class="text-[10px] uppercase tracking-wide text-zinc-500">Legal review</span><p id="regulatory-review" class="mt-1 text-sm text-amber-200">—</p></div>
+                    </div>
+                </div>
+                <div id="regulatory-timeline" class="divide-y divide-zinc-800" aria-live="polite"><p class="p-6 text-sm text-zinc-400">Loading official-source timeline…</p></div>
+            </section>
+            <aside id="regulatory-limitations" class="rounded-xl border border-amber-900/50 bg-amber-950/20 p-4 text-xs leading-relaxed text-amber-100/80">This timeline is a source-linked planning aid, not legal advice or a complete requirement library.</aside>
+        </div>
+
         <!-- ========================================================================= -->
         <!-- VIEW: WORKSPACE HASH-CHAINED AUDIT TRAIL -->
         <!-- ========================================================================= -->
@@ -775,8 +799,14 @@
                 <label class="space-y-1.5"><span class="text-zinc-300">Provider *</span><input name="provider" required maxlength="80" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. OpenAI"></label>
                 <label class="space-y-1.5"><span class="text-zinc-300">Model version</span><input name="base_model_version" maxlength="80" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. model-v1"></label>
                 <label class="space-y-1.5"><span class="text-zinc-300">Deployment</span><select name="deployment_type" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"><option value="cloud_api">Cloud API</option><option value="self_hosted">Self-hosted</option><option value="edge">Edge</option><option value="hybrid">Hybrid</option></select></label>
+                <label class="space-y-1.5"><span class="text-zinc-300">Department</span><input name="department" maxlength="120" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="e.g. Customer operations"></label>
+                <label class="space-y-1.5"><span class="text-zinc-300">Lifecycle</span><select name="lifecycle_status" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"><option value="development">Development</option><option value="pilot">Pilot</option><option value="production">Production</option><option value="paused">Paused</option><option value="retired">Retired</option></select></label>
                 <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Data classification</span><select name="data_classification" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100"><option value="public">Public</option><option value="internal" selected>Internal</option><option value="confidential">Confidential</option><option value="pii_regulated">PII regulated</option></select></label>
                 <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Business purpose *</span><textarea name="business_purpose" required maxlength="1000" rows="3" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="Describe the system's intended use"></textarea></label>
+                <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Data sources <span class="text-zinc-500">(one per line, up to 20)</span></span><textarea name="data_sources_text" maxlength="2600" rows="2" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="Customer support articles&#10;Product usage events"></textarea></label>
+                <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Deployment context</span><textarea name="deployment_context" maxlength="2000" rows="2" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="Where and how people interact with this system"></textarea></label>
+                <label class="space-y-1.5 sm:col-span-2"><span class="text-zinc-300">Human oversight</span><textarea name="human_oversight" maxlength="2000" rows="2" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-100" placeholder="Who can review, override, or stop its outputs?"></textarea></label>
+                <p class="sm:col-span-2 text-[11px] text-zinc-500">Owner is assigned from your signed-in workspace account. A review date will appear only after a human review is recorded.</p>
             </div>
             <div class="flex justify-end gap-2"><button type="button" data-action="close-model" class="interactive-btn px-4 py-2 text-xs rounded-lg bg-zinc-800 text-zinc-300">Cancel</button><button id="model-save-button" type="submit" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white">Save system</button></div>
         </form>
@@ -849,7 +879,7 @@
 
     <div id="app-toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs text-zinc-100 shadow-xl"></div>
 
-    <script src="app.js?v=20261113.10" defer></script>
+    <script src="app.js?v=20261115.11" defer></script>
 
 </body>
 </html>

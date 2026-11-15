@@ -21,13 +21,14 @@ from app.core.security import SecurityManager
 from app.db.store import SQLiteStore
 from app.domain.models import (
     AIModelRecord, ComplianceReport, DataClassification, DeploymentType,
-    ModelStatus, PlanTier, Tenant, User, UserRole,
+    LifecycleStatus, ModelStatus, PlanTier, Tenant, User, UserRole,
 )
 from app.services.assessment_engine import EUAIActEngine
 from app.services.billing_service import BillingService
 from app.services.compliance_mapper import UnifiedComplianceMapper
 from app.services.pii_guardrails import GuardrailsScanner
 from app.services.report_generator import ReportGeneratorService
+from app.services.regulatory_catalog import get_eu_ai_act_catalog
 
 
 ASSESSMENT_SCREENING_FIELDS = (
@@ -54,6 +55,7 @@ PUBLIC_ROUTES = {
 }
 PASSWORD_MIN_LENGTH = 12
 SESSION_SECONDS = 3600
+ASSESSMENT_SCHEMA_VERSION = "assessment-schema-v1"
 _DUMMY_PASSWORD_HASH = SecurityManager.hash_password("invalid-credential-padding")
 
 
@@ -481,6 +483,9 @@ class ComplyGuardAPIRouter:
             return auth_error
         user, tenant, claims = authenticated
 
+        if clean_path == "/api/v1/regulatory/catalog" and method == "GET":
+            return 200, get_eu_ai_act_catalog(), "application/json"
+
         if clean_path == "/api/v1/auth/me" and method == "GET":
             return 200, {"user": self._public_user(user, tenant), "subscription": {
                 "status": tenant.subscription_status, "plan_tier": tenant.plan_tier.value,
@@ -536,6 +541,20 @@ class ComplyGuardAPIRouter:
             purpose = str(body.get("business_purpose", "")).strip()
             if not name or len(name) > 160 or len(purpose) > 2000:
                 return _json_error("Enter a model name and a purpose (maximum 2,000 characters).", 400)
+            provider = str(body.get("provider", "Unspecified")).strip()
+            version = str(body.get("base_model_version", "Unspecified")).strip()
+            department = str(body.get("department", "")).strip()
+            deployment_context = str(body.get("deployment_context", "")).strip()
+            human_oversight = str(body.get("human_oversight", "")).strip()
+            data_sources = body.get("data_sources", [])
+            if (not provider or len(provider) > 120 or len(version) > 120
+                    or len(department) > 120 or len(deployment_context) > 2000
+                    or len(human_oversight) > 2000):
+                return _json_error("Review the provider, version, department, deployment context, and oversight field lengths.", 400)
+            if (not isinstance(data_sources, list) or len(data_sources) > 20
+                    or any(not isinstance(item, str) or not item.strip() or len(item.strip()) > 120 for item in data_sources)):
+                return _json_error("Data sources must be a list of up to 20 named sources (120 characters each).", 400)
+            normalized_sources = list(dict.fromkeys(item.strip() for item in data_sources))
             current_count = len(self.store.models_for_tenant(tenant.id))
             plan = next(item for item in BillingService.DEFINITIONS if item["id"] == tenant.plan_tier.value)
             if current_count >= plan["max_ai_models"]:
@@ -543,24 +562,111 @@ class ComplyGuardAPIRouter:
             try:
                 model = AIModelRecord(
                     tenant_id=tenant.id, name=name,
-                    provider=str(body.get("provider", "Unspecified"))[:120],
-                    base_model_version=str(body.get("base_model_version", "Unspecified"))[:120],
+                    provider=provider,
+                    base_model_version=version or "Unspecified",
                     business_purpose=purpose,
                     deployment_type=DeploymentType(body.get("deployment_type", "cloud_api")),
                     data_classification=DataClassification(body.get("data_classification", "internal")),
                     status=ModelStatus.IN_ASSESSMENT,
+                    lifecycle_status=LifecycleStatus(body.get("lifecycle_status", "development")),
+                    department=department,
+                    owner_user_id=user.id,
+                    data_sources=normalized_sources,
+                    deployment_context=deployment_context,
+                    human_oversight=human_oversight,
                     vendor_risk_score=max(0, min(100, int(body.get("vendor_risk_score", 20)))),
                 )
             except (ValueError, TypeError):
-                return _json_error("Choose valid deployment and data-classification values.", 400)
+                return _json_error("Choose valid deployment, lifecycle, and data-classification values.", 400)
             self.store.save_model(model)
             self.store.record_audit_event(
                 tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
                 action="MODEL_REGISTERED", resource_type="AI_MODEL", resource_id=model.id,
-                payload_changes={"name": model.name, "provider": model.provider, "purpose": model.business_purpose},
+                payload_changes={"name": model.name, "provider": model.provider, "lifecycle_status": model.lifecycle_status.value},
                 ip_address=_header(headers, "X-Real-IP", ""),
             )
             return 201, {"model_id": model.id, "message": "AI system added to this workspace."}, "application/json"
+
+        if clean_path.startswith("/api/v1/models/") and method == "PATCH":
+            model_id = clean_path.removeprefix("/api/v1/models/")
+            if not model_id or "/" in model_id:
+                return _json_error("AI system not found in this workspace.", 404)
+            model = self.store.model_for_tenant(tenant.id, model_id)
+            if not model:
+                return _json_error("AI system not found in this workspace.", 404)
+            allowed_fields = {
+                "name", "provider", "base_model_version", "business_purpose", "deployment_type",
+                "data_classification", "lifecycle_status", "department", "data_sources",
+                "deployment_context", "human_oversight",
+            }
+            unknown_fields = sorted(set(body) - allowed_fields)
+            if unknown_fields:
+                return _json_error("One or more fields cannot be changed through this route.", 400)
+            if not body:
+                return _json_error("Provide at least one field to update.", 400)
+
+            updates: Dict[str, Any] = {}
+            string_fields = {
+                "name": (160, True), "provider": (120, True), "base_model_version": (120, False),
+                "business_purpose": (2000, True), "department": (120, False),
+                "deployment_context": (2000, False), "human_oversight": (2000, False),
+            }
+            for field_name, (limit, required) in string_fields.items():
+                if field_name not in body:
+                    continue
+                value = body[field_name]
+                if not isinstance(value, str) or len(value.strip()) > limit or (required and not value.strip()):
+                    return _json_error(f"Review the {field_name.replace('_', ' ')} field; its maximum length is {limit} characters.", 400)
+                updates[field_name] = value.strip()
+            if "data_sources" in body:
+                data_sources = body["data_sources"]
+                if (not isinstance(data_sources, list) or len(data_sources) > 20
+                        or any(not isinstance(item, str) or not item.strip() or len(item.strip()) > 120 for item in data_sources)):
+                    return _json_error("Data sources must be a list of up to 20 named sources (120 characters each).", 400)
+                updates["data_sources"] = list(dict.fromkeys(item.strip() for item in data_sources))
+            enum_fields = {
+                "deployment_type": (DeploymentType, "deployment"),
+                "data_classification": (DataClassification, "data classification"),
+                "lifecycle_status": (LifecycleStatus, "lifecycle"),
+            }
+            try:
+                for field_name, (enum_type, label) in enum_fields.items():
+                    if field_name in body:
+                        updates[field_name] = enum_type(body[field_name])
+            except (ValueError, TypeError):
+                return _json_error(f"Choose a valid {label} value.", 400)
+
+            previous_lifecycle = model.lifecycle_status.value
+            for field_name, value in updates.items():
+                setattr(model, field_name, value)
+            self.store.save_model(model)
+            audit_changes: Dict[str, Any] = {"updated_fields": sorted(updates)}
+            if model.lifecycle_status.value != previous_lifecycle:
+                audit_changes["lifecycle_status"] = {"from": previous_lifecycle, "to": model.lifecycle_status.value}
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="AI_SYSTEM_UPDATED", resource_type="AI_MODEL", resource_id=model.id,
+                payload_changes=audit_changes,
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            return 200, {"model": self._model_payload(model), "message": "AI system updated."}, "application/json"
+
+        if clean_path == "/api/v1/assessments" and method == "GET":
+            items = self.store.assessments_for_tenant(tenant.id)
+            return 200, {"assessments": [{
+                "assessment_id": item.get("assessment_id"),
+                "model_id": item.get("model_id"),
+                "risk_tier": item.get("risk_tier"),
+                "created_at": item.get("provenance", {}).get("created_at"),
+                "review_status": item.get("provenance", {}).get("review_status"),
+                "rule_engine_version": item.get("provenance", {}).get("rule_engine_version"),
+            } for item in items]}, "application/json"
+        if clean_path.startswith("/api/v1/assessments/") and method == "GET":
+            assessment_id = clean_path.removeprefix("/api/v1/assessments/")
+            if not assessment_id or "/" in assessment_id:
+                return _json_error("Assessment not found.", 404)
+            item = self.store.assessment_for_tenant(tenant.id, assessment_id)
+            return (200, item, "application/json") if item else _json_error("Assessment not found.", 404)
 
         if clean_path == "/api/v1/assessments/evaluate" and method == "POST":
             model_id = str(body.get("model_id", ""))
@@ -575,14 +681,33 @@ class ComplyGuardAPIRouter:
             invalid_controls = [key for key in ASSESSMENT_CONTROL_FIELDS if key in answers and answers[key] not in ("YES", "NO", "PARTIAL")]
             if missing or invalid_screening or invalid_controls:
                 return 400, {"error": "Answer every screening question and select a status for every control.", "missing_fields": missing, "invalid_fields": invalid_screening + invalid_controls}, "application/json"
+            answers = {key: answers[key] for key in ASSESSMENT_SCREENING_FIELDS + ASSESSMENT_CONTROL_FIELDS}
             result = EUAIActEngine.evaluate(
                 assessment_id=f"assess-{uuid.uuid4()}", tenant_id=tenant.id, model_id=model_id, answers=answers,
             )
+            catalog = get_eu_ai_act_catalog()
+            open_findings = [
+                {**finding, "source_url": catalog["source_url"], "status": "OPEN"}
+                for finding in result.missing_controls
+            ]
+            model.last_assessment_at = result.evaluated_at
             model.status = ModelStatus.HIGH_RISK_FLAGGED if result.risk_tier.value == "HIGH_RISK" else ModelStatus.PROHIBITED if result.risk_tier.value == "UNACCEPTABLE" else ModelStatus.IN_ASSESSMENT
             self.store.save_model(model)
             report = ReportGeneratorService.generate_dossier(
                 assessment_result=result, model_name=model.name, provider=model.provider, company_name=tenant.name,
+                model_version=model.base_model_version, created_by=user.id,
+                source_catalog_id=catalog["catalog_id"], source_revision=catalog["source_revision"],
+                catalog_last_verified_at=catalog["last_verified_at"], catalog_review_status=catalog["review_status"],
+                open_findings=open_findings,
             )
+            if result.risk_tier.value == "UNACCEPTABLE":
+                explanation = "One or more answers matched a configured Article 5 screening rule. Confirm the facts and any exceptions with qualified reviewers."
+            elif result.risk_tier.value == "HIGH_RISK":
+                explanation = "At least one answer matched a configured Annex III screening category. This is a review flag, not an automatic legal classification."
+            elif result.risk_tier.value == "LIMITED_RISK":
+                explanation = "The answers indicate a configured transparency review topic. Confirm which duties apply to this system and use."
+            else:
+                explanation = "No configured Article 5 or Annex III screening rule matched the submitted answers. Other requirements may still apply."
             response = {
                 "assessment_id": result.assessment_id, "model_id": model_id,
                 "risk_tier": result.risk_tier.value, "compliance_score": result.compliance_score,
@@ -591,10 +716,63 @@ class ComplyGuardAPIRouter:
                 "human_oversight_required": result.human_oversight_required,
                 "transparency_obligations_met": result.transparency_obligations_met,
                 "required_actions": result.required_actions, "missing_controls": result.missing_controls,
+                "provenance": {
+                    "assessment_version": ASSESSMENT_SCHEMA_VERSION,
+                    "rule_engine_version": result.rule_engine_version,
+                    "source_catalog_id": catalog["catalog_id"],
+                    "source_revision": catalog["source_revision"],
+                    "catalog_version": catalog["catalog_version"],
+                    "catalog_last_verified_at": catalog["last_verified_at"],
+                    "catalog_review_status": catalog["review_status"],
+                    "created_by": user.id,
+                    "created_at": result.evaluated_at,
+                    "review_status": "PENDING_HUMAN_REVIEW",
+                    "reviewed_by": None,
+                    "decision_reason": None,
+                    "basis": "Configured screening questionnaire answers and the saved AI system record.",
+                    "explanation": explanation,
+                    "inputs_snapshot": {
+                        "answers": answers,
+                        "system": {
+                            "name": model.name,
+                            "provider": model.provider,
+                            "model_version": model.base_model_version,
+                            "business_purpose": model.business_purpose,
+                            "lifecycle_status": model.lifecycle_status.value,
+                            "owner_user_id": model.owner_user_id or None,
+                            "department": model.department,
+                            "deployment_context": model.deployment_context,
+                            "data_sources": model.data_sources,
+                            "human_oversight": model.human_oversight,
+                            "last_review_date": model.last_review_date,
+                            "last_assessment_at": model.last_assessment_at,
+                            "deployment_type": model.deployment_type.value,
+                            "data_classification": model.data_classification.value,
+                        },
+                    },
+                    "matched_rules": result.matched_rules,
+                    "open_findings": open_findings,
+                    "limitations": [
+                        "This is a configured screening result, not an automated legal determination or certification.",
+                        "The screening set is partial and does not assess all exceptions, roles, sector laws, or transition rules.",
+                        "A human reviewer and qualified legal advice are not recorded by this assessment.",
+                    ],
+                },
                 "unified_framework_matrix": UnifiedComplianceMapper.get_unified_matrix(result.compliance_score, []),
                 "report": {"id": report.id, "report_number": report.report_number,
                            "verification_hash": report.verification_hash, "executive_summary": report.executive_summary,
-                           "remediation_roadmap": report.remediation_roadmap, "issued_at": report.issued_at},
+                           "remediation_roadmap": report.remediation_roadmap, "issued_at": report.issued_at,
+                           "report_version": report.report_version, "assessment_version": report.assessment_version,
+                           "rule_engine_version": report.rule_engine_version, "review_status": report.review_status,
+                           "source_catalog_id": report.source_catalog_id, "source_revision": report.source_revision,
+                           "catalog_last_verified_at": report.catalog_last_verified_at,
+                           "catalog_review_status": report.catalog_review_status,
+                           "created_by": report.created_by, "reviewed_by": report.reviewed_by,
+                           "decision_reason": report.decision_reason, "data_scope": report.data_scope,
+                           "provider": report.provider, "model_version": report.model_version,
+                           "potentially_relevant_rules": report.potentially_relevant_rules,
+                           "open_findings": report.open_findings,
+                           "limitations": report.limitations},
             }
             self.store.save_assessment(result.assessment_id, tenant.id, model_id, response)
             self.store.save_report(report)
@@ -616,6 +794,16 @@ class ComplyGuardAPIRouter:
                 "risk_tier": report.risk_tier.value,
                 "compliance_score": report.compliance_score,
                 "issued_at": report.issued_at,
+                "report_version": report.report_version,
+                "assessment_version": report.assessment_version,
+                "rule_engine_version": report.rule_engine_version,
+                "review_status": report.review_status,
+                "reviewed_by": report.reviewed_by,
+                "decision_reason": report.decision_reason,
+                "source_catalog_id": report.source_catalog_id,
+                "source_revision": report.source_revision,
+                "catalog_review_status": report.catalog_review_status,
+                "open_findings_count": len(report.open_findings),
             } for report in reports]}, "application/json"
 
         if clean_path.startswith("/api/v1/reports/") and clean_path.endswith("/printable") and method == "GET":
@@ -653,13 +841,24 @@ class ComplyGuardAPIRouter:
 
         return _json_error("Endpoint not found.", 404)
 
-    @staticmethod
-    def _model_payload(model: AIModelRecord) -> Dict[str, Any]:
+    def _model_payload(self, model: AIModelRecord) -> Dict[str, Any]:
+        owner_record = self.store.user_by_id(model.owner_user_id, tenant_id=model.tenant_id) if model.owner_user_id else None
+        owner = owner_record[0] if owner_record else None
         return {
             "id": model.id, "name": model.name, "provider": model.provider,
             "version": model.base_model_version, "purpose": model.business_purpose,
             "deployment": model.deployment_type.value, "classification": model.data_classification.value,
             "status": model.status.value, "vendor_risk_score": model.vendor_risk_score,
+            "lifecycle_status": model.lifecycle_status.value,
+            "department": model.department,
+            "owner_user_id": model.owner_user_id or None,
+            "owner_name": owner.full_name if owner else None,
+            "owner_email": owner.email if owner else None,
+            "data_sources": model.data_sources,
+            "deployment_context": model.deployment_context,
+            "human_oversight": model.human_oversight,
+            "last_review_date": model.last_review_date,
+            "last_assessment_at": model.last_assessment_at,
             "created_at": model.created_at,
         }
 
@@ -688,7 +887,7 @@ class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
         if origin in allowed:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Stripe-Signature")
         self.end_headers()
 
@@ -700,7 +899,7 @@ class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
         self._set_headers(status, content_type)
         self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
-    def do_POST(self) -> None:
+    def _handle_json_request(self, method: str) -> None:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -719,9 +918,15 @@ class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
                 headers = dict(self.headers)
                 headers["_raw_body"] = raw.decode("utf-8")
                 headers["X-Real-IP"] = self.client_address[0]
-                status, payload, content_type = api_router.handle_request("POST", self.path, payload_data, headers)
+                status, payload, content_type = api_router.handle_request(method, self.path, payload_data, headers)
         self._set_headers(status, content_type)
         self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    def do_POST(self) -> None:
+        self._handle_json_request("POST")
+
+    def do_PATCH(self) -> None:
+        self._handle_json_request("PATCH")
 
 
 def run_standalone_server(port: int = 8000) -> None:

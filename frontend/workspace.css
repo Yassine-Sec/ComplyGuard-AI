@@ -2,7 +2,7 @@
   --workspace-paper: #f2f0e9;
   --workspace-paper-light: #faf9f5;
   --workspace-ink: #1e2a24;
-  --workspace-muted: #69736b;
+  --workspace-muted: #465148;
   --workspace-forest: #21372c;
   --workspace-forest-2: #314b3d;
   --workspace-clay: #bd5b40;
@@ -26,17 +26,17 @@ body.auth-required > :not(#auth-screen) { display: none !important; }
 .auth-eyebrow, .overview-kicker { display: flex; align-items: center; gap: 10px; color: var(--workspace-muted); font: 500 9px/1.4 "IBM Plex Mono", monospace; letter-spacing: .13em; }
 .auth-eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--workspace-clay); }
 .auth-entry-copy h1 { max-width: 570px; margin: 19px 0 13px; color: var(--workspace-ink); font: 400 clamp(40px, 5vw, 65px)/.98 "Instrument Serif", Georgia, serif; letter-spacing: -.035em; }
-.auth-entry-copy p { max-width: 500px; margin: 0; color: #647067; font-size: 13px; line-height: 1.8; }
+.auth-entry-copy p { max-width: 500px; margin: 0; color: #465148; font-size: 13px; line-height: 1.8; }
 .auth-form-card { width: min(100%, 510px); padding: 19px; background: var(--workspace-paper-light); border: 1px solid var(--workspace-line); border-radius: 7px; box-shadow: 0 18px 44px -38px rgba(20,35,26,.5); }
 .auth-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #eeece5; border-radius: 4px; }
-.auth-switch button { min-height: 36px; border: 0; border-radius: 3px; color: #667168; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; transition: color 150ms ease, background 150ms ease, transform 150ms var(--workspace-ease); }
+.auth-switch button { min-height: 44px; border: 0; border-radius: 3px; color: #465148; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; transition: color 150ms ease, background 150ms ease, transform 150ms var(--workspace-ease); }
 .auth-switch button.is-active { color: var(--workspace-ink); background: #fffefa; box-shadow: 0 1px 3px rgba(25,35,27,.1); }
 .auth-form { display: grid; gap: 13px; padding-top: 18px; }
 .auth-form[hidden] { display: none; }
 .auth-form > label:not(.auth-consent) { display: grid; gap: 6px; color: #39483e; font-size: 10px; font-weight: 700; }
-.auth-form label small { float: right; color: #788178; font-size: 9px; font-weight: 500; }
+.auth-form label small { float: right; color: #626d64; font-size: 9px; font-weight: 500; }
 .auth-form input:not([type=checkbox]) { width: 100%; min-height: 42px; padding: 0 11px; color: var(--workspace-ink); background: #fffefa; border: 1px solid #d5d8ce; border-radius: 3px; font: 12px Manrope, sans-serif; transition: border-color 150ms ease, box-shadow 150ms ease; }
-.auth-form input:focus-visible, .sales-field input:focus-visible, .sales-field textarea:focus-visible { outline: 0; border-color: #6f8a70; box-shadow: 0 0 0 3px rgba(95,126,97,.13); }
+.auth-form input:focus-visible, .sales-field input:focus-visible, .sales-field textarea:focus-visible { outline: 2px solid var(--workspace-forest); outline-offset: 3px; border-color: #6f8a70; box-shadow: none; }
 .auth-consent, .sales-consent { display: flex; align-items: flex-start; gap: 8px; color: #626d64; font-size: 9px; line-height: 1.55; }
 .auth-consent input, .sales-consent input { flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--workspace-forest); }
 .auth-consent a, .sales-consent a { color: var(--workspace-forest); text-decoration: underline; text-underline-offset: 2px; }
@@ -44,16 +44,19 @@ body.auth-required > :not(#auth-screen) { display: none !important; }
 .auth-submit:hover { background: var(--workspace-forest-2); }
 .auth-submit:active { transform: scale(.985); }
 .auth-submit span { font-size: 17px; font-weight: 400; }
-.auth-text-button { justify-self: start; padding: 2px 0; color: #5e6b60; background: transparent; border: 0; font-size: 9px; cursor: pointer; }
+.auth-text-button { justify-self: start; min-height: 44px; padding: 2px 0; color: #465148; background: transparent; border: 0; font-size: 9px; cursor: pointer; }
 .auth-text-button:hover { color: var(--workspace-clay); }
-.auth-form-intro, .auth-footnote { margin: 0; color: #6c776e; font-size: 9px; line-height: 1.6; }
+.auth-form-intro, .auth-footnote { margin: 0; color: #465148; font-size: 9px; line-height: 1.6; }
 .auth-message { min-height: 0; margin: 10px 0 0; color: #365640; font-size: 10px; line-height: 1.5; }
 .auth-message:empty { display: none; }
 .auth-message.is-error { color: #a23f32; }
 .auth-message.is-success { color: #456649; }
-.auth-legal-note { margin: 13px 0 0; padding-top: 11px; color: #858c82; border-top: 1px solid #ebe9e2; font: 8px/1.5 "IBM Plex Mono", monospace; }
-.auth-bottom { display: flex; flex-wrap: wrap; gap: 17px; margin-top: auto; padding-top: 26px; color: #858a81; font: 8px/1.4 "IBM Plex Mono", monospace; letter-spacing: .055em; }
+.auth-legal-note { margin: 13px 0 0; padding-top: 11px; color: #626d64; border-top: 1px solid #ebe9e2; font: 8px/1.5 "IBM Plex Mono", monospace; }
+.auth-bottom { display: flex; flex-wrap: wrap; gap: 17px; margin-top: auto; padding-top: 26px; color: #626d64; font: 8px/1.4 "IBM Plex Mono", monospace; letter-spacing: .055em; }
 .auth-bottom span { margin-right: auto; }
+.auth-bottom a { display: inline-flex; align-items: center; min-height: 32px; }
+.auth-screen :is(a, button, input, select, textarea):focus-visible { outline: 2px solid var(--workspace-forest); outline-offset: 3px; }
+.auth-screen .auth-story :is(a, button, input, select, textarea):focus-visible { outline-color: #f2f0e9; }
 .auth-bottom a:hover { color: var(--workspace-clay); }
 .auth-story { min-height: 100vh; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; padding: clamp(26px, 4vw, 56px); color: #f1f0e8; background: var(--workspace-forest); position: relative; isolation: isolate; }
 .auth-story::before, .overview-route::after { content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; opacity: .14; background-image: radial-gradient(#dde4d7 .55px, transparent .55px); background-size: 7px 7px; mask-image: linear-gradient(135deg, black, transparent 68%); }

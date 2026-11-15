@@ -180,6 +180,8 @@ _SCOPED_METHODS = {
     "model_for_tenant": _tenant_arg(0),
     "save_model": _tenant_arg(0, attribute="tenant_id"),
     "save_assessment": _tenant_arg(1),
+    "assessment_for_tenant": _tenant_arg(0),
+    "assessments_for_tenant": _tenant_arg(0),
     "save_report": _tenant_arg(0, attribute="tenant_id"),
     "report_for_tenant": _tenant_arg(0),
     "reports_for_tenant": _tenant_arg(0),

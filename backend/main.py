@@ -41,14 +41,14 @@ try:
         allow_headers=["*"],
     )
 
-    @app.api_route("/api/{full_path:path}", methods=["GET", "POST", "OPTIONS"])
+    @app.api_route("/api/{full_path:path}", methods=["GET", "POST", "PATCH", "OPTIONS"])
     async def proxy_router(request: Request, full_path: str):
         method = request.method
         if method == "OPTIONS":
             return JSONResponse({"status": "OK"})
         body = {}
         headers = dict(request.headers)
-        if method == "POST":
+        if method in {"POST", "PATCH"}:
             try:
                 raw_body = await request.body()
                 body = json.loads(raw_body.decode("utf-8"))
