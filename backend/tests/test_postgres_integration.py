@@ -291,6 +291,8 @@ class SQLiteToPostgresMigrationTests(unittest.TestCase):
             # Emulate an older SQLite file whose auth records predate explicit
             # tenant_id columns; the copy tool must derive scope without writes.
             with sqlite3.connect(source_path) as legacy:
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_tokens_tenant_expiry")
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_sessions_tenant_expiry")
                 legacy.execute("ALTER TABLE auth_tokens DROP COLUMN tenant_id")
                 legacy.execute("ALTER TABLE auth_sessions DROP COLUMN tenant_id")
 
