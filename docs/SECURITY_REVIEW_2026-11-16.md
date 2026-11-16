@@ -10,7 +10,7 @@ Manual review of the current local code for authentication, authorization, sessi
 |---|---|---|
 | Any non-auditor member could reach billing checkout/portal | Require `Owner` or `Admin` for both billing mutation endpoints | API tests assert `403` for Compliance Officer, Contributor, and Auditor; Owner/Admin reach provider configuration checks |
 | Contributor role had broad write access, including assessment issuance | Restrict contributor writes to AI-system records, evidence uploads, and personal account security paths; assessment issuance is denied | API test verifies inventory creation succeeds and assessment issuance returns `403` |
-| Expired throttle, session, and one-time-token rows could accumulate indefinitely | Prune stale login attempts, expired sessions, and expired auth tokens; preserve unexpired lockouts; add supporting indexes and PostgreSQL migration `0004` | SQLite test covers expiry and active-lockout preservation; PostgreSQL migration test is still pending |
+| Expired throttle, session, and one-time-token rows could accumulate indefinitely | Prune stale login attempts, expired sessions, and expired auth tokens; preserve unexpired lockouts; add supporting indexes and PostgreSQL migration `0004` | SQLite expiry test passed; PostgreSQL `0004` applied in CI |
 | Corrupt stored password hash could request an extreme PBKDF2 cost | Bound accepted iteration count and validate salt/digest lengths before deriving | Tests reject over-limit, under-limit, and malformed hash records |
 
 ## Controls rechecked
@@ -27,7 +27,9 @@ Manual review of the current local code for authentication, authorization, sessi
 
 ## Automated checks run
 
-- `py -3.14 scripts/verify.py`: 77 tests, zero failures, zero errors; 8 PostgreSQL/admin-database cases skipped because no disposable PostgreSQL test service/URLs were available.
+- Local `py -3.14 scripts/verify.py`: 77 tests discovered, 69 passed and 8 PostgreSQL/admin-database cases skipped because this Windows environment has no PostgreSQL service.
+- [GitHub Actions run 43895182763](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/43895182763), commit `17ffcfe`: all 77 tests passed with no skips on Python 3.12/PostgreSQL 16, including migrations `0003`/`0004`, transaction-local tenant context, forced pool reuse, concurrent tenant access, RLS read/write denial, and backup-role restrictions.
+- The same CI run built and exercised Docker Compose/Nginx; migrated a synthetic SQLite workspace; completed the customer flow; uploaded and verified an age-encrypted backup to a temporary Moto S3 emulator; restored to a clean PostgreSQL database; compared row counts and SHA-256 fingerprints; and read restored data through the API. This validates the code path and test environment, not a real cloud bucket or production deployment.
 - `py -3.14 -m pip_audit -r backend/requirements.txt`: no known vulnerabilities found for the resolved Python dependency set on this date. Requirements are ranges, not a lockfile, so the resolved set can change.
 - `py -3.14 -m bandit -r backend/app -lll`: no high-severity findings across 3,775 source lines. The full medium-severity report contains fixed Stripe HTTPS calls and SQL identifiers drawn from internal migration/schema allowlists; those are review notes, not an independent scanner certification.
 - Four JavaScript syntax checks and `git diff --check` passed.
@@ -37,11 +39,10 @@ Manual review of the current local code for authentication, authorization, sessi
 | Priority | Gate | Why it remains open |
 |---|---|---|
 | P1 | MFA for Owner/Compliance Officer, recovery codes, and step-up checks | No MFA enrollment/login flow exists yet |
-| P1 | PostgreSQL 0003/0004 native migration, RLS, pooled cleanup checks | Current local run skipped all 8 PostgreSQL/admin database cases |
 | P1 | Real private object storage and ClamAV | Local tests use a filesystem adapter and mock S3 client; no live provider/bucket was configured |
 | P1 | Independent security assessment | No external penetration test or threat-model review is attached |
 | P2 | Invitations, deactivation, full membership/RBAC, compliance sign-off | Initial route restrictions exist; no end-user membership, approval, or immutable sign-off flow exists |
 | P2 | Pinned dependency lock/SBOM and container-image audit | Runtime Python requirements are range-based; no generated SBOM or image CVE scan is attached |
 | P2 | External audit anchoring and retention/deletion operations | Current audit hash chain is database-resident and has no external immutable anchor |
 
-**Release conclusion:** useful security layers are implemented and locally verified, but this build is not Enterprise Ready and should not receive regulated customer data until the P1 gates are proven in a deployed environment.
+**Release conclusion:** the PostgreSQL/RLS/migration and Compose backup/restore acceptance gates pass in CI. The product is still not Enterprise Ready and should not receive regulated customer data until MFA, real private storage and malware scanning, production operations, and independent security/legal review are completed.
