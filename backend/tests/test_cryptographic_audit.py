@@ -21,6 +21,14 @@ class TestCryptographicAudit(unittest.TestCase):
         self.assertTrue(SecurityManager.verify_password(raw_pass, hashed))
         self.assertFalse(SecurityManager.verify_password("WrongPassword123", hashed))
 
+    def test_password_verification_bounds_untrusted_hash_parameters(self):
+        import base64
+        salt = base64.b64encode(b"s" * 16).decode("ascii")
+        digest = base64.b64encode(b"d" * 32).decode("ascii")
+        self.assertFalse(SecurityManager.verify_password("password", f"999999999${salt}${digest}"))
+        self.assertFalse(SecurityManager.verify_password("password", f"1${salt}${digest}"))
+        self.assertFalse(SecurityManager.verify_password("password", "600000$!!!$!!!"))
+
     def test_jwt_tamper_detection(self):
         """Tampered JWT payload must fail cryptographic verification."""
         payload = {"sub": "auditor@enterprise.com", "role": "compliance_officer"}

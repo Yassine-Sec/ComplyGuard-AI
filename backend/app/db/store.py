@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -110,6 +111,7 @@ class SQLiteStore:
                     record_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_models_tenant_id_id ON ai_models(tenant_id, id);
                 CREATE INDEX IF NOT EXISTS idx_models_tenant ON ai_models(tenant_id, created_at);
                 CREATE TABLE IF NOT EXISTS assessments (
                     id TEXT PRIMARY KEY,
@@ -156,6 +158,7 @@ class SQLiteStore:
                     first_attempt REAL NOT NULL,
                     blocked_until REAL NOT NULL DEFAULT 0
                 );
+                CREATE INDEX IF NOT EXISTS idx_login_attempts_first_attempt ON login_attempts(first_attempt);
                 CREATE TABLE IF NOT EXISTS auth_tokens (
                     token_hash TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -164,6 +167,8 @@ class SQLiteStore:
                     expires_at REAL NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_auth_tokens_tenant_expiry ON auth_tokens(tenant_id,expires_at);
+                CREATE INDEX IF NOT EXISTS idx_auth_tokens_expiry ON auth_tokens(expires_at);
                 CREATE TABLE IF NOT EXISTS auth_sessions (
                     jti TEXT PRIMARY KEY,
                     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -171,13 +176,79 @@ class SQLiteStore:
                     expires_at REAL NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_auth_sessions_tenant_expiry ON auth_sessions(tenant_id,expires_at);
+                CREATE TABLE IF NOT EXISTS compliance_frameworks (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    jurisdiction TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    source_url TEXT,
+                    publication_date TEXT,
+                    effective_date TEXT,
+                    review_status TEXT NOT NULL,
+                    last_verified_at TEXT NOT NULL,
+                    description TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS framework_controls (
+                    id TEXT PRIMARY KEY,
+                    framework_id TEXT NOT NULL REFERENCES compliance_frameworks(id),
+                    provision TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    applicability_json TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    source_url TEXT,
+                    publication_date TEXT,
+                    effective_date TEXT,
+                    review_status TEXT NOT NULL,
+                    last_verified_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_framework_controls_framework ON framework_controls(framework_id, priority);
+                CREATE TABLE IF NOT EXISTS evidence_artifacts (
+                    id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                    system_id TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    content_type TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),
+                    sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+                    object_key TEXT NOT NULL UNIQUE,
+                    uploaded_by TEXT NOT NULL,
+                    review_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
+                    scan_status TEXT NOT NULL DEFAULT 'NOT_SCANNED',
+                    uploaded_at TEXT NOT NULL,
+                    UNIQUE(tenant_id, system_id, id),
+                    FOREIGN KEY(tenant_id, system_id) REFERENCES ai_models(tenant_id, id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_evidence_tenant_system ON evidence_artifacts(tenant_id, system_id, uploaded_at);
+                CREATE TABLE IF NOT EXISTS system_control_status (
+                    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                    system_id TEXT NOT NULL,
+                    control_id TEXT NOT NULL REFERENCES framework_controls(id),
+                    status TEXT NOT NULL DEFAULT 'MISSING' CHECK(status IN ('MISSING','IN_REVIEW','APPROVED')),
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(tenant_id, system_id, control_id),
+                    FOREIGN KEY(tenant_id, system_id) REFERENCES ai_models(tenant_id, id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS system_control_evidence (
+                    tenant_id TEXT NOT NULL,
+                    system_id TEXT NOT NULL,
+                    control_id TEXT NOT NULL,
+                    evidence_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(tenant_id, system_id, control_id, evidence_id),
+                    FOREIGN KEY(tenant_id, system_id, control_id) REFERENCES system_control_status(tenant_id, system_id, control_id) ON DELETE CASCADE,
+                    FOREIGN KEY(tenant_id, system_id, evidence_id) REFERENCES evidence_artifacts(tenant_id, system_id, id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_control_evidence_evidence ON system_control_evidence(tenant_id, evidence_id);
                 CREATE TABLE IF NOT EXISTS schema_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
-                INSERT OR IGNORE INTO schema_meta(key, value) VALUES('schema_version', '2');
+                INSERT OR IGNORE INTO schema_meta(key, value) VALUES('schema_version', '4');
             """)
-            db.execute("UPDATE schema_meta SET value='2' WHERE key='schema_version'")
+            db.execute("UPDATE schema_meta SET value='4' WHERE key='schema_version'")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()}
             if "is_verified" not in columns:
                 db.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 0")
@@ -192,6 +263,25 @@ class SQLiteStore:
                 if "tenant_id" not in columns:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN tenant_id TEXT REFERENCES tenants(id)")
                     db.execute(f"UPDATE {table} SET tenant_id=(SELECT tenant_id FROM users WHERE users.id={table}.user_id) WHERE tenant_id IS NULL")
+            evidence_columns = {row["name"] for row in db.execute("PRAGMA table_info(evidence_artifacts)").fetchall()}
+            if "scan_status" not in evidence_columns:
+                db.execute("ALTER TABLE evidence_artifacts ADD COLUMN scan_status TEXT NOT NULL DEFAULT 'NOT_SCANNED'")
+        self._seed_governance_catalog()
+
+    def _seed_governance_catalog(self) -> None:
+        from ..services.governance_catalog import control_rows, framework_rows
+
+        with self._connect() as db:
+            for framework in framework_rows():
+                db.execute(
+                    "INSERT INTO compliance_frameworks(id,name,jurisdiction,version,source_url,publication_date,effective_date,review_status,last_verified_at,description) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                    tuple(framework[key] for key in ("id", "name", "jurisdiction", "version", "source_url", "publication_date", "effective_date", "review_status", "last_verified_at", "description")),
+                )
+            for control in control_rows():
+                db.execute(
+                    "INSERT INTO framework_controls(id,framework_id,provision,title,summary,applicability_json,priority,version,source_url,publication_date,effective_date,review_status,last_verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                    (control["id"], control["framework_id"], control["provision"], control["title"], control["summary"], self._dump(control["applicability"]), control["priority"], control["version"], control["source_url"], control["publication_date"], control["effective_date"], control["review_status"], control["last_verified_at"]),
+                )
 
     def _begin_immediate(self, db: Any, lock_key: str = "global") -> None:
         # SQLite serializes writers; PostgreSQL uses a transaction-scoped advisory lock.
@@ -264,6 +354,120 @@ class SQLiteStore:
                 "INSERT INTO ai_models(id,tenant_id,record_json,created_at) VALUES(?,?,?,?) "
                 "ON CONFLICT(id) DO UPDATE SET record_json=excluded.record_json WHERE ai_models.tenant_id=excluded.tenant_id",
                 (model.id, model.tenant_id, self._dump(asdict(model)), model.created_at),
+            )
+
+    def framework_catalog(self) -> List[Dict[str, Any]]:
+        with self._connect() as db:
+            frameworks = db.execute(
+                "SELECT id,name,jurisdiction,version,source_url,publication_date,effective_date,review_status,last_verified_at,description FROM compliance_frameworks ORDER BY id"
+            ).fetchall()
+            controls = db.execute(
+                "SELECT id,framework_id,provision,title,summary,applicability_json,priority,version,source_url,publication_date,effective_date,review_status,last_verified_at FROM framework_controls ORDER BY framework_id,priority,id"
+            ).fetchall()
+        controls_by_framework: Dict[str, List[Dict[str, Any]]] = {}
+        for row in controls:
+            item = dict(row)
+            item["applicability"] = json.loads(item.pop("applicability_json"))
+            controls_by_framework.setdefault(item["framework_id"], []).append(item)
+        return [{**dict(row), "controls": controls_by_framework.get(row["id"], [])} for row in frameworks]
+
+    def latest_assessment_for_model(self, tenant_id: str, model_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT result_json FROM assessments WHERE tenant_id=? AND model_id=? ORDER BY created_at DESC LIMIT 1",
+                (tenant_id, model_id),
+            ).fetchall()
+        return json.loads(rows[0]["result_json"]) if rows else None
+
+    def ensure_control_status(self, tenant_id: str, system_id: str, control_ids: List[str]) -> None:
+        if not control_ids:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            self._begin_immediate(db, f"controls:{tenant_id}:{system_id}")
+            for control_id in dict.fromkeys(control_ids):
+                db.execute(
+                    "INSERT INTO system_control_status(tenant_id,system_id,control_id,status,updated_at) VALUES(?,?,?,'MISSING',?) ON CONFLICT(tenant_id,system_id,control_id) DO NOTHING",
+                    (tenant_id, system_id, control_id, now),
+                )
+
+    def control_statuses(self, tenant_id: str, system_id: str) -> Dict[str, str]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT control_id,status FROM system_control_status WHERE tenant_id=? AND system_id=?",
+                (tenant_id, system_id),
+            ).fetchall()
+        return {row["control_id"]: row["status"] for row in rows}
+
+    def evidence_for_system(self, tenant_id: str, system_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT a.id,a.tenant_id,a.system_id,a.original_filename,a.content_type,a.size_bytes,a.sha256,a.object_key,a.uploaded_by,a.review_status,a.scan_status,a.uploaded_at,l.control_id "
+                "FROM evidence_artifacts a LEFT JOIN system_control_evidence l "
+                "ON l.tenant_id=a.tenant_id AND l.system_id=a.system_id AND l.evidence_id=a.id "
+                "WHERE a.tenant_id=? AND a.system_id=? ORDER BY a.uploaded_at DESC",
+                (tenant_id, system_id),
+            ).fetchall()
+        return self._group_evidence_rows(rows)
+
+    def evidence_for_tenant(self, tenant_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT a.id,a.tenant_id,a.system_id,a.original_filename,a.content_type,a.size_bytes,a.sha256,a.object_key,a.uploaded_by,a.review_status,a.scan_status,a.uploaded_at,l.control_id "
+                "FROM evidence_artifacts a LEFT JOIN system_control_evidence l "
+                "ON l.tenant_id=a.tenant_id AND l.system_id=a.system_id AND l.evidence_id=a.id "
+                "WHERE a.tenant_id=? ORDER BY a.uploaded_at DESC",
+                (tenant_id,),
+            ).fetchall()
+        return self._group_evidence_rows(rows)
+
+    @staticmethod
+    def _group_evidence_rows(rows: Any) -> List[Dict[str, Any]]:
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            item = dict(row)
+            evidence_id = item.pop("id")
+            control_id = item.pop("control_id")
+            if evidence_id not in grouped:
+                grouped[evidence_id] = {"id": evidence_id, **item, "control_ids": []}
+            if control_id and control_id not in grouped[evidence_id]["control_ids"]:
+                grouped[evidence_id]["control_ids"].append(control_id)
+        return list(grouped.values())
+
+    def evidence_artifact_for_tenant(self, tenant_id: str, evidence_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT a.id,a.tenant_id,a.system_id,a.original_filename,a.content_type,a.size_bytes,a.sha256,a.object_key,a.uploaded_by,a.review_status,a.scan_status,a.uploaded_at,l.control_id "
+                "FROM evidence_artifacts a LEFT JOIN system_control_evidence l "
+                "ON l.tenant_id=a.tenant_id AND l.system_id=a.system_id AND l.evidence_id=a.id "
+                "WHERE a.tenant_id=? AND a.id=? ORDER BY l.control_id",
+                (tenant_id, evidence_id),
+            ).fetchall()
+        items = self._group_evidence_rows(rows)
+        return items[0] if items else None
+
+    def save_evidence_artifact(self, *, evidence_id: str, tenant_id: str, system_id: str,
+                               control_id: str, original_filename: str, content_type: str,
+                               size_bytes: int, sha256: str, object_key: str, uploaded_by: str,
+                               scan_status: str) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            self._begin_immediate(db, f"evidence:{tenant_id}:{system_id}")
+            db.execute(
+                "INSERT INTO system_control_status(tenant_id,system_id,control_id,status,updated_at) VALUES(?,?,?,'MISSING',?) ON CONFLICT(tenant_id,system_id,control_id) DO NOTHING",
+                (tenant_id, system_id, control_id, now),
+            )
+            db.execute(
+                "INSERT INTO evidence_artifacts(id,tenant_id,system_id,original_filename,content_type,size_bytes,sha256,object_key,uploaded_by,review_status,scan_status,uploaded_at) VALUES(?,?,?,?,?,?,?,?,?,'PENDING_REVIEW',?,?)",
+                (evidence_id, tenant_id, system_id, original_filename, content_type, size_bytes, sha256, object_key, uploaded_by, scan_status, now),
+            )
+            db.execute(
+                "INSERT INTO system_control_evidence(tenant_id,system_id,control_id,evidence_id,created_at) VALUES(?,?,?,?,?)",
+                (tenant_id, system_id, control_id, evidence_id, now),
+            )
+            db.execute(
+                "UPDATE system_control_status SET status='IN_REVIEW',updated_at=? WHERE tenant_id=? AND system_id=? AND control_id=?",
+                (now, tenant_id, system_id, control_id),
             )
 
     def save_assessment(self, assessment_id: str, tenant_id: str, model_id: str, result: Dict[str, Any]) -> None:
@@ -400,6 +604,10 @@ class SQLiteStore:
             assessments = db.execute("SELECT result_json FROM assessments WHERE tenant_id=? ORDER BY created_at", (tenant_id,)).fetchall()
             reports = db.execute("SELECT report_json FROM reports WHERE tenant_id=? ORDER BY created_at", (tenant_id,)).fetchall()
             audit = db.execute("SELECT entry_json FROM audit_logs WHERE tenant_id=? ORDER BY sequence", (tenant_id,)).fetchall()
+        evidence = self.evidence_for_tenant(tenant_id)
+        for item in evidence:
+            item.pop("object_key", None)
+            item.pop("tenant_id", None)
         return {
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "workspace": dict(tenant),
@@ -407,6 +615,7 @@ class SQLiteStore:
             "models": [json.loads(row["record_json"]) for row in models],
             "assessments": [json.loads(row["result_json"]) for row in assessments],
             "reports": [json.loads(row["report_json"]) for row in reports],
+            "evidence_artifacts": evidence,
             "audit_events": [json.loads(row["entry_json"]) for row in audit],
         }
 
@@ -424,6 +633,10 @@ class SQLiteStore:
     def record_login_attempt(self, attempt_key: str, now: float, window: int = 900, limit: int = 8) -> bool:
         with self._connect() as db:
             self._begin_immediate(db, f"login:{attempt_key}")
+            db.execute(
+                "DELETE FROM login_attempts WHERE first_attempt<? AND blocked_until<=?",
+                (now - window, now),
+            )
             row = db.execute("SELECT count,first_attempt,blocked_until FROM login_attempts WHERE attempt_key=?", (attempt_key,)).fetchone()
             if row and row["blocked_until"] > now:
                 return False
@@ -445,6 +658,7 @@ class SQLiteStore:
 
     def add_session(self, jti: str, user_id: str, tenant_id: str, expires_at: float) -> None:
         with self._connect() as db:
+            db.execute("DELETE FROM auth_sessions WHERE tenant_id=? AND expires_at<=?", (tenant_id, time.time()))
             db.execute("INSERT INTO auth_sessions(jti,user_id,tenant_id,expires_at,created_at) VALUES(?,?,?,?,?)",
                        (jti, user_id, tenant_id, expires_at, datetime.now(timezone.utc).isoformat()))
 
@@ -463,6 +677,7 @@ class SQLiteStore:
 
     def add_auth_token(self, token_hash: str, user_id: str, tenant_id: str, purpose: str, expires_at: float) -> None:
         with self._connect() as db:
+            db.execute("DELETE FROM auth_tokens WHERE tenant_id=? AND expires_at<=?", (tenant_id, time.time()))
             db.execute(
                 "INSERT INTO auth_tokens(token_hash,user_id,tenant_id,purpose,expires_at,created_at) VALUES(?,?,?,?,?,?)",
                 (token_hash, user_id, tenant_id, purpose, expires_at, datetime.now(timezone.utc).isoformat()),
@@ -471,6 +686,7 @@ class SQLiteStore:
     def consume_auth_token(self, token_hash: str, purpose: str, now: float) -> Optional[Tuple[str, str]]:
         with self._connect() as db:
             self._begin_immediate(db, f"token:{token_hash}")
+            db.execute("DELETE FROM auth_tokens WHERE expires_at<=?", (now,))
             row = db.execute(
                 "SELECT user_id,tenant_id,expires_at FROM auth_tokens WHERE token_hash=? AND purpose=?",
                 (token_hash, purpose),

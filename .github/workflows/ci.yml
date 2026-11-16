@@ -39,6 +39,14 @@ jobs:
           node-version: "22"
       - name: Install optional PostgreSQL driver
         run: python -m pip install -r backend/requirements.txt
+      - name: Audit resolved Python dependencies
+        run: |
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit -r backend/requirements.txt
+      - name: Block high-severity Python security findings
+        run: |
+          python -m pip install bandit==1.9.4
+          python -m bandit -r backend/app -lll
       - name: Create the non-owner application role
         run: >-
           PGPASSWORD=postgres psql -h localhost -U postgres -d complyguard_test
@@ -173,7 +181,7 @@ jobs:
             --entrypoint /bin/sh backup -c \
             'set -eu; archive=$(find /backups -maxdepth 1 -type f -name "complyguard-*.dump.age" | sort | tail -n 1); test -n "$archive"; /workspace/docker/restore-postgres-backup.sh "$archive"'
 
-          tables=(tenants users ai_models assessments reports audit_logs auth_tokens auth_sessions sales_leads billing_events login_attempts schema_meta)
+          tables=(tenants users compliance_frameworks framework_controls ai_models evidence_artifacts system_control_status system_control_evidence assessments reports audit_logs auth_tokens auth_sessions sales_leads billing_events login_attempts schema_meta)
           for table in "${tables[@]}"; do
             query="COPY (SELECT row_to_json(t)::text FROM public.\"$table\" AS t ORDER BY 1) TO STDOUT"
             compose exec -T postgres psql -U postgres -d complyguard -v ON_ERROR_STOP=1 -c "$query" > "$RUNNER_TEMP/source-$table.jsonl"

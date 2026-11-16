@@ -7,10 +7,14 @@ let models = [];
 let latestReport = null;
 let editingModelId = null;
 let noticeTimer = 0;
-let accessToken = localStorage.getItem('complyguard_access_token') || '';
+let accessToken = '';
 let currentUser = null;
 let billingStatus = null;
-let salesIntent = 'general';
+let registrationPlans = [];
+let requestedBillingPeriod = 'monthly';
+let pendingPlanPromise = null;
+let checkoutReturnState = '';
+let checkoutInProgress = false;
 
 function setAuthMessage(message, tone = 'normal') {
   const node = document.getElementById('auth-message');
@@ -53,13 +57,171 @@ function requireAuthentication(message = '') {
 }
 
 function acceptSession(result) {
-  accessToken = result.access_token;
-  localStorage.setItem('complyguard_access_token', accessToken);
+  accessToken = result.access_token || '';
   currentUser = result.user;
   setWorkspaceIdentity(result.user);
   document.body.classList.remove('auth-required', 'auth-pending');
   document.getElementById('auth-screen').hidden = true;
   initializeWorkspace();
+  continueWithRequestedPlan();
+}
+
+function renderRegistrationPlans(data) {
+  registrationPlans = Array.isArray(data?.plans) ? data.plans : [];
+  const list = document.getElementById('registration-plan-list');
+  if (!list || !registrationPlans.length) return;
+  const selected = list.querySelector('[name="plan_tier"]:checked')?.value || 'starter';
+  const trialDays = Number(data.trial_days) || 14;
+  list.innerHTML = registrationPlans.map(plan => {
+    const configured = Object.values(plan.billing_options || {}).some(option => option.available === true);
+    const capacity = Number(plan.max_ai_models);
+    const description = plan.id === 'enterprise'
+      ? 'For larger inventories and contact-led setup.'
+      : plan.id === 'professional'
+        ? 'For teams reviewing systems across departments.'
+        : plan.summary;
+    const availability = plan.id === 'starter'
+      ? `${trialDays}-day trial · up to ${capacity || 3} systems`
+      : configured ? 'Checkout available after workspace creation' : 'Paid access not configured here';
+    return `<label class="registration-plan-choice ${plan.id === selected ? 'is-selected' : ''}">
+      <input type="radio" name="plan_tier" value="${escapeHtml(plan.id)}" ${plan.id === selected ? 'checked' : ''} />
+      <span class="registration-plan-copy"><strong>${escapeHtml(plan.name)}</strong><span>${escapeHtml(description)}</span><small>${escapeHtml(availability)}${plan.id !== 'starter' && capacity ? ` · up to ${capacity} systems` : ''}</small></span>
+      <span class="registration-plan-check" aria-hidden="true">${plan.id === selected ? '✓' : ''}</span>
+    </label>`;
+  }).join('');
+  const note = document.querySelector('.registration-plan-note');
+  const anyPaidCheckout = registrationPlans.some(plan => plan.id !== 'starter'
+    && Object.values(plan.billing_options || {}).some(option => option.available === true));
+  if (note) note.textContent = anyPaidCheckout
+    ? 'Your workspace starts with a trial. Paid access begins only after checkout is confirmed.'
+    : 'Plan selection records your preference. Paid access stays off until checkout is configured and payment is confirmed.';
+}
+
+async function continueWithRequestedPlan() {
+  if (pendingPlanPromise) return pendingPlanPromise;
+  pendingPlanPromise = (async () => {
+    const requested = sessionStorage.getItem('complyguard_requested_plan');
+    if (!requested) return;
+    if (requested === 'starter') {
+      clearRequestedPlan();
+      return;
+    }
+    if (!['professional', 'enterprise'].includes(requested)) {
+      clearRequestedPlan();
+      return;
+    }
+    const requestedForEmail = sessionStorage.getItem('complyguard_requested_plan_email');
+    if (!currentUser?.email || currentUser.email.trim().toLowerCase() !== requestedForEmail) return;
+    if (!registrationPlans.length) {
+      try { renderRegistrationPlans(await api('/billing/plans')); } catch (_) { }
+    }
+    const plan = registrationPlans.find(item => item.id === requested);
+    if (!plan) {
+      renderCheckoutView({ id: requested, name: requested === 'enterprise' ? 'Enterprise' : 'Professional' });
+      switchView('checkout');
+      return;
+    }
+    try {
+      const status = billingStatus || await api('/billing/status');
+      billingStatus = status;
+      if (status.plan_tier === requested && status.status === 'active') {
+        clearRequestedPlan();
+        checkoutReturnState = '';
+        notifyUser('Your subscription is active. The verified billing status is up to date.');
+        return;
+      }
+    } catch (_) { /* The checkout screen still explains when payment is unavailable. */ }
+    renderCheckoutView(plan);
+    switchView('checkout');
+  })();
+  try { await pendingPlanPromise; }
+  finally { pendingPlanPromise = null; }
+}
+
+function clearRequestedPlan() {
+  sessionStorage.removeItem('complyguard_requested_plan');
+  sessionStorage.removeItem('complyguard_requested_plan_email');
+}
+
+function renderCheckoutView(plan) {
+  const options = plan.billing_options || {};
+  const capacity = Number(plan.max_ai_models);
+  const availablePeriods = ['monthly', 'annual'].filter(period => options[period]?.available === true);
+  if (!availablePeriods.includes(requestedBillingPeriod)) requestedBillingPeriod = availablePeriods[0] || 'monthly';
+  const name = plan.name || 'Selected plan';
+  const featureList = Array.isArray(plan.features) ? plan.features : [];
+  document.getElementById('checkout-plan-name').textContent = name;
+  document.getElementById('checkout-plan-description').textContent = plan.summary || 'A workspace plan for your governance team.';
+  document.getElementById('checkout-capacity').textContent = capacity ? `Up to ${capacity} registered AI systems` : 'Plan capacity will be confirmed with the team';
+  document.getElementById('checkout-feature-list').innerHTML = featureList.length
+    ? featureList.map(feature => `<li><span aria-hidden="true">✓</span>${escapeHtml(feature)}</li>`).join('')
+    : '<li><span aria-hidden="true">✓</span>Workspace setup and plan details</li>';
+  const periods = document.getElementById('checkout-period-list');
+  periods.innerHTML = ['monthly', 'annual'].map(period => {
+    const available = options[period]?.available === true;
+    const label = period === 'monthly' ? 'Monthly' : 'Annual';
+    const selected = available && period === requestedBillingPeriod;
+    return `<button type="button" class="checkout-period ${selected ? 'is-selected' : ''}" data-action="choose-checkout-period" data-checkout-period="${period}" aria-pressed="${selected}" ${available ? '' : 'disabled'}>
+      <span>${label}</span><small>${available ? 'Available in Stripe' : 'Not configured'}</small>
+    </button>`;
+  }).join('');
+  const ready = availablePeriods.includes(requestedBillingPeriod);
+  const action = document.getElementById('checkout-start-button');
+  action.disabled = !ready;
+  action.textContent = ready ? 'Continue to secure checkout' : 'Secure checkout unavailable';
+  document.getElementById('checkout-unavailable').hidden = ready;
+  document.getElementById('checkout-configured-note').hidden = !ready;
+  const status = document.getElementById('checkout-status');
+  document.getElementById('checkout-keep-starter').textContent = checkoutReturnState === 'success' ? 'Return to workspace' : 'Continue with Starter';
+  if (checkoutReturnState === 'success') {
+    status.textContent = 'Payment was submitted. Paid access will begin only after Stripe confirms the subscription event.';
+    status.dataset.tone = 'pending';
+  } else if (checkoutReturnState === 'cancelled') {
+    status.textContent = 'Checkout was canceled. No payment was made; your Starter workspace remains available.';
+    status.dataset.tone = 'neutral';
+  } else {
+    status.textContent = '';
+    status.dataset.tone = '';
+  }
+}
+
+async function startSelectedCheckout() {
+  const planTier = sessionStorage.getItem('complyguard_requested_plan');
+  const plan = registrationPlans.find(item => item.id === planTier);
+  if (!plan || plan.billing_options?.[requestedBillingPeriod]?.available !== true || checkoutInProgress) return;
+  checkoutInProgress = true;
+  const button = document.getElementById('checkout-start-button');
+  button.disabled = true;
+  button.textContent = 'Connecting to secure checkout…';
+  const status = document.getElementById('checkout-status');
+  status.textContent = 'Opening Stripe’s hosted checkout. Your card details stay with the payment provider.';
+  status.dataset.tone = 'neutral';
+  try {
+    const result = await api('/billing/checkout', {
+      method: 'POST', body: JSON.stringify({ plan_tier: planTier, billing_period: requestedBillingPeriod }),
+    });
+    let checkoutUrl;
+    try { checkoutUrl = new URL(result.checkout_url); } catch (_) { throw new Error('The payment provider returned an invalid checkout link. No charge was made.'); }
+    if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'checkout.stripe.com') throw new Error('The payment provider returned an untrusted checkout link. No charge was made.');
+    location.assign(checkoutUrl.href);
+  } catch (error) {
+    status.textContent = `${error.message} No payment was made.`;
+    status.dataset.tone = 'error';
+    button.disabled = false;
+    button.textContent = 'Try secure checkout again';
+  } finally {
+    checkoutInProgress = false;
+  }
+}
+
+function keepStarterPlan() {
+  const paymentSubmitted = checkoutReturnState === 'success';
+  clearRequestedPlan();
+  checkoutReturnState = '';
+  switchView('overview');
+  notifyUser(paymentSubmitted
+    ? 'Payment is awaiting Stripe confirmation. Your workspace stays on Starter until the verified subscription event arrives.'
+    : 'You can continue on the Starter trial. No payment was made.');
 }
 
 function setWorkspaceIdentity(user) {
@@ -119,18 +281,28 @@ function renderAssessmentQuestions() {
 async function api(path, options = {}) {
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const method = String(options.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = document.cookie.split(';').map(cookie => cookie.trim()).find(cookie => cookie.startsWith('cg_csrf='));
+    if (csrf) headers['X-CSRF-Token'] = decodeURIComponent(csrf.slice('cg_csrf='.length));
+  }
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
+    credentials: 'include',
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401 && accessToken && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
+  if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
     accessToken = '';
     currentUser = null;
     localStorage.removeItem('complyguard_access_token');
-    requireAuthentication('Your session has ended. Sign in again to continue.');
+    requireAuthentication(data.error === 'Authentication required.' ? '' : 'Your session has ended. Sign in again to continue.');
   }
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -150,10 +322,14 @@ async function submitRegistration(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const payload = Object.fromEntries(new FormData(form).entries());
-  delete payload.consent;
+  const requestedPlan = payload.plan_tier || 'starter';
+  payload.consent = payload.consent === 'on';
+  delete payload.plan_tier;
   try {
     const result = await api('/auth/register', { method: 'POST', body: JSON.stringify(payload) });
-    if (result.access_token) acceptSession(result);
+    sessionStorage.setItem('complyguard_requested_plan', requestedPlan);
+    sessionStorage.setItem('complyguard_requested_plan_email', String(payload.email || '').trim().toLowerCase());
+    if (result.user) acceptSession(result);
     else {
       setAuthMode('login');
       setAuthMessage(result.message || 'Check your email for a verification link.', 'success');
@@ -185,57 +361,6 @@ async function submitForgot(event) {
   }
 }
 
-function showSalesRequest(plan = 'general') {
-  salesIntent = plan;
-  const modal = document.getElementById('sales-modal');
-  if (!modal) return;
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-  const interest = document.querySelector('#sales-form [name="interest"]');
-  if (interest && interest.value === '') interest.value = plan === 'general' ? '' : `Interested in the ${plan} plan.`;
-  document.querySelector('#sales-form [name="name"]')?.focus();
-}
-
-function closeSalesRequest() {
-  const modal = document.getElementById('sales-modal');
-  if (!modal) return;
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
-}
-
-async function submitSalesRequest(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = document.getElementById('sales-submit');
-  submit.disabled = true;
-  try {
-    const payload = Object.fromEntries(new FormData(form).entries());
-    payload.consent = form.elements.consent.checked;
-    const result = await api('/leads', { method: 'POST', body: JSON.stringify(payload) });
-    form.reset();
-    closeSalesRequest();
-    notifyUser(result.team_notified ? 'Request sent. The team has been notified.' : 'Request saved. Email notifications need SMTP configuration.');
-  } catch (error) {
-    notifyUser(error.message, 'error');
-  } finally {
-    submit.disabled = false;
-  }
-}
-
-async function startCheckout(planTier, billingPeriod = 'monthly') {
-  try {
-    const result = await api('/billing/checkout', {
-      method: 'POST', body: JSON.stringify({ plan_tier: planTier, billing_period: billingPeriod }),
-    });
-    location.assign(result.checkout_url);
-  } catch (error) {
-    if (error.message.includes('not configured')) {
-      notifyUser('Online checkout is not configured here yet. Send a walkthrough request instead.');
-      showSalesRequest(planTier);
-    } else notifyUser(error.message, 'error');
-  }
-}
-
 function openWorkspaceGuide() {
   const guide = document.getElementById('workspace-guide');
   if (!guide) return;
@@ -247,10 +372,6 @@ function openAccountSettings() {
   if (!currentUser) return;
   document.getElementById('account-email-value').textContent = currentUser.email || '—';
   document.getElementById('account-workspace-value').textContent = currentUser.workspace_name || '—';
-  const plan = billingStatus;
-  document.getElementById('account-plan-value').textContent = plan
-    ? `${readable(plan.plan_tier)} · ${readable(plan.status)}${plan.trial_ends_at ? ` until ${new Date(plan.trial_ends_at).toLocaleDateString()}` : ''}`
-    : readable(currentUser.plan_tier || 'starter');
   document.getElementById('delete-workspace-name').textContent = currentUser.workspace_name || 'your workspace';
   document.getElementById('manage-billing-button')?.toggleAttribute('hidden', !billingStatus?.billing_portal_available);
   document.getElementById('account-modal').classList.remove('hidden');
@@ -332,13 +453,10 @@ function notifyUser(message, tone = 'normal') {
 function setConnectionStatus(connected, label = '') {
   const status = document.getElementById('backend-connection-status');
   if (!status) return;
-  const dot = status.querySelector('span');
-  dot?.classList.remove('bg-zinc-500', 'bg-emerald-400', 'bg-rose-500');
-  dot?.classList.add(connected ? 'bg-emerald-400' : 'bg-rose-500');
-  status.classList.toggle('text-zinc-400', !connected);
-  status.classList.toggle('text-emerald-300', connected);
-  status.classList.toggle('text-rose-300', !connected);
-  status.lastChild.textContent = connected ? 'API connected' : (label || 'API unavailable');
+  status.classList.toggle('is-connected', connected);
+  status.classList.toggle('is-disconnected', !connected);
+  const message = status.querySelector('.workspace-connection-label');
+  if (message) message.textContent = connected ? 'API connected' : (label || 'API unavailable');
 }
 
 function readable(value) {
@@ -354,7 +472,7 @@ function localDate(value) {
 function safeSourceUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && ['eur-lex.europa.eu', 'digital-strategy.ec.europa.eu'].includes(url.hostname)
+    return url.protocol === 'https:' && ['eur-lex.europa.eu', 'digital-strategy.ec.europa.eu', 'iso.org', 'www.iso.org'].includes(url.hostname)
       ? url.href
       : '#';
   } catch {
@@ -387,7 +505,7 @@ function renderModels(data) {
   if (rows) rows.innerHTML = models.length ? models.map(modelRow).join('') : '<tr><td colspan="6" class="py-8 px-4 text-center text-zinc-500">No AI systems in this workspace yet.</td></tr>';
 
   const grid = document.getElementById('inventory-cards-grid');
-  if (grid) grid.innerHTML = models.length ? models.map(model => `<article class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+  if (grid) grid.innerHTML = models.length ? models.map(model => `<article class="workspace-record-card p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-3">
     <div class="flex items-start justify-between gap-3"><h3 class="font-semibold text-white">${escapeHtml(model.name)}</h3><span class="px-2 py-0.5 rounded border text-[10px] ${statusTone(model.status)}">${escapeHtml(readable(model.lifecycle_status || 'development'))}</span></div>
     <p class="text-xs text-zinc-400">${escapeHtml(model.purpose || 'Purpose not provided')}</p>
     <div class="text-[11px] text-zinc-400">${escapeHtml(model.provider)} · ${escapeHtml(model.version || 'Version not set')} · ${escapeHtml(readable(model.deployment))}</div>
@@ -395,8 +513,17 @@ function renderModels(data) {
     ${model.data_sources?.length ? `<div class="text-[11px] text-zinc-400"><span class="text-zinc-500">Data sources</span><p class="mt-1">${model.data_sources.map(escapeHtml).join(' · ')}</p></div>` : ''}
     ${model.deployment_context ? `<p class="text-[11px] leading-relaxed text-zinc-400"><span class="text-zinc-500">Context</span><br>${escapeHtml(model.deployment_context)}</p>` : ''}
     ${model.human_oversight ? `<p class="text-[11px] leading-relaxed text-zinc-400"><span class="text-zinc-500">Oversight</span><br>${escapeHtml(model.human_oversight)}</p>` : ''}
+    <section class="governance-card" data-readiness-card="${escapeHtml(model.id)}" aria-label="Evidence coverage for ${escapeHtml(model.name)}">
+      <div class="governance-card-head"><div><span class="governance-eyebrow">REVIEW FILE / EU AI ACT</span><h4>Evidence coverage</h4></div><strong data-readiness-percent>—</strong></div>
+      <div class="governance-progress" role="progressbar" aria-label="Evidence coverage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-readiness-bar></i></div>
+      <p class="governance-scope" data-readiness-scope>Loading evidence scope…</p>
+      <div class="governance-controls" data-readiness-controls><span class="governance-loading">Checking source-linked prompts</span></div>
+      <p class="governance-limit">Coverage means evidence is attached for review. It does not establish compliance.</p>
+    </section>
     <div class="flex flex-wrap gap-2"><button data-action="edit-model" data-model-id="${escapeHtml(model.id)}" class="interactive-btn px-3 py-2 rounded-lg border border-zinc-700 bg-zinc-950 text-xs text-zinc-200 hover:border-zinc-500">Edit record</button><button data-action="assess-model" data-model-id="${escapeHtml(model.id)}" class="interactive-btn px-3 py-2 rounded-lg bg-zinc-800 text-xs text-white hover:bg-zinc-700">Start assessment</button></div>
   </article>`).join('') : '<p class="text-sm text-zinc-400">No systems registered yet.</p>';
+
+  models.forEach(model => loadSystemReadiness(model.id));
 
   const select = document.getElementById('wizard-model-select');
   if (select) {
@@ -415,6 +542,105 @@ async function loadModels() {
   const data = await api('/models');
   renderModels(data);
   return data;
+}
+
+function renderSystemReadiness(modelId, readiness) {
+  const card = document.querySelector(`[data-readiness-card="${CSS.escape(modelId)}"]`);
+  if (!card) return;
+  const pct = readiness.evidence_coverage_percent;
+  card.querySelector('[data-readiness-percent]').textContent = `${pct}%`;
+  const bar = card.querySelector('[data-readiness-bar]');
+  if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  const progress = card.querySelector('[role="progressbar"]');
+  progress?.setAttribute('aria-valuenow', String(pct));
+  const tier = readiness.risk_tier ? readable(readiness.risk_tier) : 'Screening needed';
+  card.querySelector('[data-readiness-scope]').textContent = `${readiness.covered_controls} of ${readiness.total_controls} prompts have evidence · ${tier}${readiness.scope_established ? '' : ' · Run screening to add risk-scoped prompts'}`;
+  const list = card.querySelector('[data-readiness-controls]');
+  if (!list) return;
+  list.innerHTML = readiness.controls.map(control => {
+    const evidence = control.evidence || [];
+    const evidenceRows = evidence.map(item => `<div class="governance-evidence-row">
+      <div class="governance-file-copy"><span aria-hidden="true">↳</span><div><strong>${escapeHtml(item.file_name)}</strong><small>${escapeHtml(formatBytes(item.size_bytes))} · ${escapeHtml(localDate(item.uploaded_at))} · ${escapeHtml(item.scan_status === 'CLEAN' ? 'Malware scan passed' : 'Not scanned in development')}</small><code>${escapeHtml(item.sha256.slice(0, 18))}…</code></div></div>
+      <button type="button" data-action="download-evidence" data-evidence-id="${escapeHtml(item.id)}" aria-label="Download ${escapeHtml(item.file_name)}">↓</button>
+    </div>`).join('');
+    const sourceLink = control.source_url ? `<a href="${escapeHtml(safeSourceUrl(control.source_url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(control.provision)} source ↗</a>` : `<span>${escapeHtml(control.provision)}</span>`;
+    return `<article class="governance-control" data-control-row="${escapeHtml(control.id)}">
+      <div class="governance-control-top"><span class="governance-state governance-state-${escapeHtml(control.status.toLowerCase())}">${escapeHtml(readable(control.status))}</span><span class="governance-priority">${escapeHtml(control.priority)}</span></div>
+      <h5>${escapeHtml(control.title)}</h5><p>${escapeHtml(control.summary)}</p><div class="governance-control-source">${sourceLink}<span>Edition ${escapeHtml(control.version)} · ${escapeHtml(readable(control.review_status))}</span></div>
+      ${evidenceRows || '<p class="governance-missing">No evidence attached yet.</p>'}
+      <div class="governance-control-actions"><button type="button" data-action="select-evidence" class="governance-upload-button">Attach evidence <span aria-hidden="true">↗</span></button><small>PDF, PNG, JPEG, TXT or JSON · max 512 KiB</small><input type="file" data-evidence-input data-model-id="${escapeHtml(modelId)}" data-control-id="${escapeHtml(control.id)}" accept=".pdf,.png,.jpg,.jpeg,.txt,.json,application/pdf,image/png,image/jpeg,text/plain,application/json" hidden></div>
+    </article>`;
+  }).join('');
+}
+
+async function loadSystemReadiness(modelId) {
+  try {
+    const readiness = await api(`/models/${encodeURIComponent(modelId)}/readiness`);
+    renderSystemReadiness(modelId, readiness);
+  } catch (error) {
+    const card = document.querySelector(`[data-readiness-card="${CSS.escape(modelId)}"]`);
+    if (card) card.querySelector('[data-readiness-scope]').textContent = `Evidence status unavailable: ${error.message}`;
+  }
+}
+
+function formatBytes(value) {
+  const bytes = Number(value) || 0;
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(0)} KiB`;
+}
+
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function uploadEvidenceFile(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  if (file.size <= 0 || file.size > 512 * 1024) {
+    notifyUser('Evidence files must be between 1 byte and 512 KiB.', 'error');
+    input.value = '';
+    return;
+  }
+  const button = input.closest('.governance-control-actions')?.querySelector('[data-action="select-evidence"]');
+  if (button) { button.disabled = true; button.textContent = 'Uploading…'; }
+  try {
+    const contentBase64 = bytesToBase64(await file.arrayBuffer());
+    const result = await api('/evidence', { method: 'POST', body: JSON.stringify({
+      model_id: input.dataset.modelId, control_id: input.dataset.controlId,
+      file_name: file.name, content_type: file.type || '', content_base64: contentBase64,
+    }) });
+    notifyUser(result.message || 'Evidence uploaded for review.');
+    await loadModels();
+  } catch (error) {
+    notifyUser(error.message, 'error');
+  } finally {
+    input.value = '';
+    if (button) { button.disabled = false; button.innerHTML = 'Attach evidence <span aria-hidden="true">↗</span>'; }
+  }
+}
+
+async function downloadEvidence(evidenceId) {
+  try {
+    const result = await api(`/evidence/${encodeURIComponent(evidenceId)}/download`);
+    const binary = atob(result.content_base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = result.file_name || 'evidence.bin';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    notifyUser(error.message, 'error');
+  }
 }
 
 function renderAuditLogs(data) {
@@ -487,22 +713,22 @@ async function loadRegulatoryCatalog() {
 }
 
 function switchView(viewId) {
-  const views = ['overview', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'inventory'];
+  const views = ['overview', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'inventory', 'checkout'];
   views.forEach(view => {
     document.getElementById(`view-${view}`)?.classList.add('hidden');
-    const button = document.getElementById(`nav-${view}`);
-    button?.classList.remove('bg-zinc-800', 'text-white');
-    button?.classList.add('text-zinc-400');
   });
-  document.getElementById(`view-${viewId}`)?.classList.remove('hidden');
-  const active = document.getElementById(`nav-${viewId}`);
-  active?.classList.add('bg-zinc-800', 'text-white');
-  active?.classList.remove('text-zinc-400');
+  const selectedView = views.includes(viewId) ? viewId : 'overview';
+  document.getElementById(`view-${selectedView}`)?.classList.remove('hidden');
+  document.querySelectorAll('[data-view-nav]').forEach(button => {
+    if (button.dataset.viewNav === selectedView) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  document.getElementById('workspace-mobile-navigation')?.removeAttribute('open');
   window.scrollTo(0, 0);
-  if (viewId === 'audit') loadAuditLogs().catch(error => notifyUser(`Could not load audit events: ${error.message}`, 'error'));
-  if (viewId === 'inventory') loadModels().catch(error => notifyUser(`Could not load registry: ${error.message}`, 'error'));
-  if (viewId === 'reports') loadReports().catch(error => notifyUser(`Could not load reports: ${error.message}`, 'error'));
-  if (viewId === 'regulatory') loadRegulatoryCatalog().catch(error => notifyUser(`Could not load regulatory sources: ${error.message}`, 'error'));
+  if (selectedView === 'audit') loadAuditLogs().catch(error => notifyUser(`Could not load audit events: ${error.message}`, 'error'));
+  if (selectedView === 'inventory') loadModels().catch(error => notifyUser(`Could not load registry: ${error.message}`, 'error'));
+  if (selectedView === 'reports') loadReports().catch(error => notifyUser(`Could not load reports: ${error.message}`, 'error'));
+  if (selectedView === 'regulatory') loadRegulatoryCatalog().catch(error => notifyUser(`Could not load regulatory sources: ${error.message}`, 'error'));
 }
 
 function recalculateWizard() {
@@ -660,8 +886,10 @@ async function openPrintableReport(reportId) {
   const reportWindow = window.open('about:blank', '_blank');
   if (!reportWindow) return notifyUser('Allow pop-ups to open the printable report.', 'error');
   try {
+    const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
     const response = await fetch(`${API_BASE}/reports/${encodeURIComponent(reportId)}/printable`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers,
+      credentials: 'include',
     });
     const html = await response.text();
     if (!response.ok) throw new Error(response.status === 401 ? 'Your session has ended. Sign in again.' : 'The report could not be opened.');
@@ -720,64 +948,6 @@ async function verifyChainIntegrityLive() {
     banner.textContent = `Verification failed: ${error.message}`;
     notifyUser(`Could not verify audit chain: ${error.message}`, 'error');
   }
-}
-
-function updatePlanAction(select) {
-  const card = select.closest('[data-plan-card]');
-  if (!card) return;
-  const planId = card.dataset.planCard;
-  const button = card.querySelector('[data-plan-action]');
-  const plan = card._plan;
-  const period = select.value;
-  const available = plan?.billing_options?.[period]?.available === true && planId !== 'enterprise';
-  button.textContent = available ? `Continue with ${period} checkout ↗` : planId === 'enterprise' ? 'Talk through enterprise needs ↗' : 'Request a walkthrough ↗';
-  button.onclick = () => available ? startCheckout(planId, period) : showSalesRequest(planId);
-}
-
-function renderPlanCatalogue(data) {
-  const grid = document.getElementById('pricing-plan-grid');
-  const plans = Array.isArray(data.plans) ? data.plans : [];
-  if (!grid) return;
-  grid.innerHTML = plans.map((plan, index) => {
-    const id = escapeHtml(plan.id);
-    const features = (plan.features || []).map(feature => `<li><span aria-hidden="true">↗</span>${escapeHtml(feature)}</li>`).join('');
-    const best = index === 1;
-    return `<article data-plan-card="${id}" class="plan-card ${best ? 'plan-card-featured' : ''}">
-      ${best ? '<span class="plan-ribbon">FOR A GROWING TEAM</span>' : ''}
-      <div class="plan-card-top"><span>${String(index + 1).padStart(2, '0')} / WORKSPACE PLAN</span><span>${Number(plan.max_ai_models) >= 100 ? 'UP TO 100' : `UP TO ${Number(plan.max_ai_models)}`} SYSTEMS</span></div>
-      <h4>${escapeHtml(plan.name)}</h4><p class="plan-summary">${escapeHtml(plan.summary)}</p>
-      <div class="plan-price-line"><strong>${Number(data.trial_days) || 14} days</strong><span>to explore your workspace</span></div>
-      <ul>${features}</ul>
-      <label class="plan-period-label">Billing interval<select data-plan-period data-action="update-plan"><option value="monthly">Monthly</option><option value="annual">Annual</option></select></label>
-      <div class="plan-config-note">${plan.billing_options?.monthly?.available ? 'Pricing is shown by the secure checkout provider.' : 'Plan pricing is not configured on this deployment.'}</div>
-      <button type="button" data-plan-action class="plan-action">Request a walkthrough ↗</button>
-    </article>`;
-  }).join('');
-  grid.querySelectorAll('[data-plan-card]').forEach(card => {
-    card._plan = plans.find(plan => plan.id === card.dataset.planCard);
-    updatePlanAction(card.querySelector('[data-plan-period]'));
-  });
-}
-
-function openPricingModal() {
-  const modal = document.getElementById('pricing-modal');
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-  api('/billing/plans').then(data => {
-    renderPlanCatalogue(data);
-    const configured = (data.plans || []).some(plan => Object.values(plan.billing_options || {}).some(option => option.available));
-    document.getElementById('plan-sync-status').textContent = configured
-      ? `${data.trial_days || 14}-day trial. Configured prices appear on the secure checkout page.`
-      : `${data.trial_days || 14}-day trial. Checkout pricing is not configured yet; walkthrough requests are available.`;
-  }).catch(error => {
-    document.getElementById('plan-sync-status').textContent = `Could not load plans: ${error.message}`;
-  });
-}
-
-function closePricingModal() {
-  const modal = document.getElementById('pricing-modal');
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
 }
 
 function openAddModelModal() {
@@ -877,42 +1047,49 @@ async function downloadLatestDossier() {
 }
 
 async function initializeWorkspace() {
-  if (!accessToken) {
-    requireAuthentication();
-    return;
-  }
+  let sessionValidated = false;
   try {
     const account = await api('/auth/me');
+    sessionValidated = true;
     currentUser = account.user;
     setWorkspaceIdentity(account.user);
-    const planLabel = document.getElementById('overview-plan-label');
-    const subscription = account.subscription || {};
-    if (planLabel) {
-      if (subscription.status === 'trialing' && subscription.trial_ends_at) {
-        const end = new Date(subscription.trial_ends_at);
-        planLabel.textContent = `TRIAL THROUGH ${end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase()}`;
-      } else planLabel.textContent = `${readable(subscription.plan_tier || 'starter')} PLAN`;
-    }
+    document.body.classList.remove('auth-required', 'auth-pending');
+    document.getElementById('auth-screen').hidden = true;
     const health = await api('/health');
     setConnectionStatus(health.status === 'HEALTHY');
     await Promise.all([loadModels(), loadAuditLogs(), loadReports()]);
     billingStatus = await api('/billing/status');
-    const targetView = new URLSearchParams(location.search).get('view');
+    const query = new URLSearchParams(location.search);
+    const targetView = query.get('view');
     if (['overview', 'inventory', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit'].includes(targetView)) switchView(targetView);
-    const checkoutState = new URLSearchParams(location.search).get('checkout');
-    if (checkoutState === 'success') notifyUser('Payment received. The subscription will update after the verified billing event arrives.');
-    if (checkoutState) history.replaceState({}, '', location.pathname);
+    checkoutReturnState = ['success', 'cancelled'].includes(query.get('checkout')) ? query.get('checkout') : '';
+    if (query.has('checkout')) history.replaceState({}, '', location.pathname);
+    await continueWithRequestedPlan();
   } catch (error) {
-    if (error.message.includes('Session')) return;
+    if (error.status === 401 || error.message.includes('Session') || error.message.includes('Authentication required')) return;
     setConnectionStatus(false, 'API unavailable');
-    notifyUser(`Backend connection failed: ${error.message}`, 'error');
+    if (!sessionValidated) {
+      requireAuthentication('The workspace service could not be reached. Check the connection, then sign in again.');
+      return;
+    }
+    notifyUser(`Workspace data could not be loaded: ${error.message}`, 'error');
   }
 }
 
 function bindWorkspaceActions() {
   const clickActions = {
     'switch-view': element => switchView(element.dataset.view),
-    'open-pricing': openPricingModal,
+    'start-checkout': startSelectedCheckout,
+    'keep-starter': keepStarterPlan,
+    'choose-checkout-period': element => {
+      const tier = sessionStorage.getItem('complyguard_requested_plan');
+      const plan = registrationPlans.find(item => item.id === tier);
+      const period = element.dataset.checkoutPeriod;
+      if (!['monthly', 'annual'].includes(period) || plan?.billing_options?.[period]?.available !== true) return;
+      requestedBillingPeriod = period;
+      renderCheckoutView(plan);
+      document.querySelector(`[data-checkout-period="${period}"]`)?.focus();
+    },
     'open-account': openAccountSettings,
     'open-model': openAddModelModal,
     'edit-model': element => editModel(element.dataset.modelId),
@@ -922,13 +1099,13 @@ function bindWorkspaceActions() {
     'insert-sample': insertSamplePII,
     'verify-audit': verifyChainIntegrityLive,
     'close-model': closeAddModelModal,
-    'close-pricing': closePricingModal,
-    'close-sales': closeSalesRequest,
     'close-account': closeAccountSettings,
     'export-data': exportWorkspaceData,
     'print-dossier': printDossier,
     'close-dossier': closeDossierModal,
     'assess-model': element => runAuditWizardFor(element.dataset.modelId),
+    'select-evidence': element => element.closest('.governance-control-actions')?.querySelector('[data-evidence-input]')?.click(),
+    'download-evidence': element => downloadEvidence(element.dataset.evidenceId),
     'print-report': element => openPrintableReport(element.dataset.reportId),
   };
 
@@ -943,33 +1120,47 @@ function bindWorkspaceActions() {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.matches('[data-action="recalculate-assessment"]')) recalculateWizard();
-    if (target.matches('[data-action="update-plan"]')) updatePlanAction(target);
-    if (target.matches('[data-action="workspace-nav"]')) {
-      if (target.value === 'plans') openPricingModal();
-      else if (target.value) switchView(target.value);
-      target.value = '';
-    }
+    if (target.matches('[data-evidence-input]')) uploadEvidenceFile(target);
   });
 
   document.getElementById('model-form')?.addEventListener('submit', saveModel);
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  // Remove any legacy bearer token created by earlier workspace builds.
+  localStorage.removeItem('complyguard_access_token');
+  accessToken = '';
   bindWorkspaceActions();
   renderAssessmentQuestions();
   const marketingHref = location.port === '4174' ? 'http://127.0.0.1:4175/' : '/';
+  document.querySelector('.auth-brand')?.setAttribute('href', marketingHref);
   document.querySelectorAll('[data-legal]').forEach(link => link.href = `${marketingHref}${link.dataset.legal}.html`);
   document.getElementById('auth-help-link')?.setAttribute('href', `${marketingHref}#contact`);
+  document.getElementById('checkout-sales-link')?.setAttribute('href', `${marketingHref}#contact`);
   document.querySelectorAll('[data-auth-mode]').forEach(button => button.addEventListener('click', () => setAuthMode(button.dataset.authMode)));
   document.getElementById('login-form')?.addEventListener('submit', submitLogin);
   document.getElementById('register-form')?.addEventListener('submit', submitRegistration);
   document.getElementById('forgot-form')?.addEventListener('submit', submitForgot);
-  document.getElementById('sales-form')?.addEventListener('submit', submitSalesRequest);
   document.getElementById('delete-workspace-form')?.addEventListener('submit', deleteWorkspace);
   document.getElementById('manage-billing-button')?.addEventListener('click', manageBilling);
+  document.getElementById('registration-plan-list')?.addEventListener('change', event => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.name !== 'plan_tier') return;
+    document.querySelectorAll('.registration-plan-choice').forEach(choice => {
+      choice.classList.toggle('is-selected', choice.contains(input));
+      const check = choice.querySelector('.registration-plan-check');
+      if (check) check.textContent = choice.contains(input) ? '✓' : '';
+    });
+  });
+  api('/billing/plans').then(renderRegistrationPlans).catch(() => {
+    const note = document.querySelector('.registration-plan-note');
+    if (note) note.textContent = 'Could not load plan availability. Workspace creation will start with the 14-day Starter trial.';
+  });
   document.getElementById('sign-out-button')?.addEventListener('click', async () => {
     try { await api('/auth/logout', { method: 'POST', body: '{}' }); } catch (_) { }
     localStorage.removeItem('complyguard_access_token');
+    sessionStorage.removeItem('complyguard_requested_plan');
+    sessionStorage.removeItem('complyguard_requested_plan_email');
     accessToken = '';
     currentUser = null;
     requireAuthentication('You have signed out.');
@@ -996,13 +1187,25 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('scanner-run-button')?.addEventListener('click', runGuardrailScan);
   document.getElementById('model-modal')?.addEventListener('click', event => { if (event.target.id === 'model-modal') closeAddModelModal(); });
   document.getElementById('dossier-modal')?.addEventListener('click', event => { if (event.target.id === 'dossier-modal') closeDossierModal(); });
-  document.getElementById('pricing-modal')?.addEventListener('click', event => { if (event.target.id === 'pricing-modal') closePricingModal(); });
-  document.getElementById('sales-modal')?.addEventListener('click', event => { if (event.target.id === 'sales-modal') closeSalesRequest(); });
   document.getElementById('account-modal')?.addEventListener('click', event => { if (event.target.id === 'account-modal') closeAccountSettings(); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') { closeAddModelModal(); closeDossierModal(); closePricingModal(); closeSalesRequest(); closeAccountSettings(); } });
+  document.addEventListener('click', event => {
+    const navigation = document.getElementById('workspace-mobile-navigation');
+    if (navigation?.open && !navigation.contains(event.target)) navigation.removeAttribute('open');
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      const navigation = document.getElementById('workspace-mobile-navigation');
+      if (navigation?.open) {
+        navigation.removeAttribute('open');
+        navigation.querySelector('summary')?.focus();
+      }
+      closeAddModelModal();
+      closeDossierModal();
+      closeAccountSettings();
+    }
+  });
   recalculateWizard();
-  if (!accessToken) requireAuthentication();
-  else { document.body.classList.remove('auth-pending'); document.getElementById('auth-screen').hidden = true; }
+  document.body.classList.add('auth-pending');
   if (resetToken) setAuthMode('forgot');
   initializeWorkspace();
 });

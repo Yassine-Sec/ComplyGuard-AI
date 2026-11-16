@@ -42,6 +42,8 @@ class SecurityManager:
 
     DEFAULT_SECRET_KEY = _development_secret()
     PBKDF2_ITERATIONS = 600_000  # OWASP & NIST SP 800-132 recommendation for PBKDF2-SHA256
+    MIN_VERIFY_ITERATIONS = 100_000
+    MAX_VERIFY_ITERATIONS = 2_000_000
 
     @classmethod
     def hash_password(cls, password: str) -> str:
@@ -64,8 +66,12 @@ class SecurityManager:
             if len(parts) != 3:
                 return False
             iterations = int(parts[0])
-            salt = base64.b64decode(parts[1].encode('ascii'))
-            stored_key = base64.b64decode(parts[2].encode('ascii'))
+            if not cls.MIN_VERIFY_ITERATIONS <= iterations <= cls.MAX_VERIFY_ITERATIONS:
+                return False
+            salt = base64.b64decode(parts[1].encode('ascii'), validate=True)
+            stored_key = base64.b64decode(parts[2].encode('ascii'), validate=True)
+            if len(salt) != 16 or len(stored_key) != hashlib.sha256().digest_size:
+                return False
             new_key = hashlib.pbkdf2_hmac(
                 'sha256',
                 password.encode('utf-8'),

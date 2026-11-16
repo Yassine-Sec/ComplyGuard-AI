@@ -106,7 +106,7 @@ class PostgresStore(SQLiteStore):
             owned = connection.execute(
                 "SELECT tablename FROM pg_tables WHERE schemaname=current_schema() "
                 "AND tablename = ANY(%s) AND tableowner=current_user",
-                (["tenants", "users", "ai_models", "assessments", "reports", "audit_logs", "auth_tokens", "auth_sessions"],),
+                (["tenants", "users", "ai_models", "assessments", "reports", "audit_logs", "auth_tokens", "auth_sessions", "evidence_artifacts", "system_control_status", "system_control_evidence"],),
             ).fetchall()
             if owned:
                 names = ", ".join(row["tablename"] for row in owned)
@@ -119,9 +119,9 @@ class PostgresStore(SQLiteStore):
             protected = connection.execute(
                 "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
                 "WHERE relnamespace = current_schema()::regnamespace AND relname = ANY(%s)",
-                (["tenants", "users", "ai_models", "assessments", "reports", "audit_logs", "auth_tokens", "auth_sessions"],),
+                (["tenants", "users", "ai_models", "assessments", "reports", "audit_logs", "auth_tokens", "auth_sessions", "evidence_artifacts", "system_control_status", "system_control_evidence"],),
             ).fetchall()
-            if len(protected) != 8 or any(not row["relrowsecurity"] or not row["relforcerowsecurity"] for row in protected):
+            if len(protected) != 11 or any(not row["relrowsecurity"] or not row["relforcerowsecurity"] for row in protected):
                 raise RuntimeError("PostgreSQL tenant tables must have ENABLE and FORCE ROW LEVEL SECURITY")
             migrations = connection.execute("SELECT to_regclass('public.schema_migrations') AS table_name").fetchone()
             if not migrations or migrations["table_name"] is None:
@@ -179,6 +179,13 @@ _SCOPED_METHODS = {
     "models_for_tenant": _tenant_arg(0),
     "model_for_tenant": _tenant_arg(0),
     "save_model": _tenant_arg(0, attribute="tenant_id"),
+    "latest_assessment_for_model": _tenant_arg(0),
+    "ensure_control_status": _tenant_arg(0),
+    "control_statuses": _tenant_arg(0),
+    "evidence_for_system": _tenant_arg(0),
+    "evidence_for_tenant": _tenant_arg(0),
+    "evidence_artifact_for_tenant": _tenant_arg(0),
+    "save_evidence_artifact": _tenant_arg(0, keyword="tenant_id"),
     "save_assessment": _tenant_arg(1),
     "assessment_for_tenant": _tenant_arg(0),
     "assessments_for_tenant": _tenant_arg(0),

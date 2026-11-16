@@ -25,6 +25,9 @@ GRANT SELECT ON users, tenants, auth_tokens TO complyguard_auth;
 GRANT DELETE ON auth_tokens TO complyguard_auth;
 GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, users, ai_models, assessments, reports,
     audit_logs, auth_tokens, auth_sessions TO complyguard_app;
+GRANT SELECT ON compliance_frameworks, framework_controls TO complyguard_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON evidence_artifacts, system_control_status,
+    system_control_evidence TO complyguard_app;
 GRANT INSERT, SELECT, UPDATE, DELETE ON sales_leads, billing_events, login_attempts TO complyguard_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON schema_meta TO complyguard_app;
 GRANT USAGE, SELECT ON SEQUENCE audit_logs_sequence_seq TO complyguard_app;
@@ -51,7 +54,7 @@ GRANT EXECUTE ON FUNCTION complyguard_consume_auth_token(TEXT, TEXT, DOUBLE PREC
 DO $rls$
 DECLARE target_table TEXT;
 BEGIN
-    FOREACH target_table IN ARRAY ARRAY['tenants', 'users', 'ai_models', 'assessments', 'reports', 'audit_logs', 'auth_tokens', 'auth_sessions'] LOOP
+    FOREACH target_table IN ARRAY ARRAY['tenants', 'users', 'ai_models', 'assessments', 'reports', 'audit_logs', 'auth_tokens', 'auth_sessions', 'evidence_artifacts', 'system_control_status', 'system_control_evidence'] LOOP
         IF NOT EXISTS (
             SELECT 1 FROM pg_class
             WHERE oid = format('public.%I', target_table)::regclass

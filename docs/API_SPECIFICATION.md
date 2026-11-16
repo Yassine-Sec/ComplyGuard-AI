@@ -29,6 +29,11 @@ All routes in this section require an authenticated session. A user's tenant is 
 | GET /models | Lists current-workspace AI-system records, including lifecycle, owner, department, data profile, context, oversight, and review timestamps. |
 | POST /models | Adds an AI system, subject to the current plan's model limit; owner is assigned from the authenticated user. |
 | PATCH /models/{model_id} | Updates validated inventory fields for a system in the current workspace. Owner reassignment and human-review dates are not accepted. Lifecycle transitions are recorded in the audit chain. |
+| GET /frameworks | Lists the versioned framework registry and concise evidence prompts. EU AI Act prompts cite official provisions and remain marked `NOT_REVIEWED_BY_COUNSEL`; ISO/IEC 42001 is only a reference until licensed clause content is supplied. |
+| GET /models/{model_id}/readiness | Returns system-specific controls, source/edition, missing versus in-review state, linked evidence, and evidence coverage. The percentage measures attached evidence only; it is not an assessment or legal conclusion. |
+| GET /models/{model_id}/evidence | Lists evidence metadata for one system in the current workspace. Storage keys are never returned. |
+| POST /evidence | Uploads base64-encoded PDF, PNG, JPEG, UTF-8 TXT, or JSON content up to 512 KiB, verifies its signature and scope, stores it privately, hashes it with SHA-256, links it to one applicable control, and records an audit event. Production requires S3-compatible private storage and a reachable ClamAV scanner; local development evidence is explicitly marked not scanned. |
+| GET /evidence/{evidence_id}/download | Reads an artifact only within its owning workspace, verifies its byte count and SHA-256 before returning an octet-stream download payload, and records the access event. |
 | GET /regulatory/catalog | Returns the authenticated, versioned EU AI Act timeline snapshot and its official source references. The catalog is explicitly not a complete or counsel-reviewed requirements library. |
 | GET /assessments | Lists assessment summaries for the current workspace. |
 | GET /assessments/{assessment_id} | Returns a saved assessment snapshot only when it belongs to the current workspace. |
@@ -44,19 +49,21 @@ All routes in this section require an authenticated session. A user's tenant is 
 
 | Method and route | Access | Behavior |
 | --- | --- | --- |
-| GET /billing/plans | Public | Returns plan capabilities, trial length, and whether each Stripe price is configured. It contains no assumed price amounts. |
+| GET /billing/plans | Public | Returns plan capabilities, trial length, and whether each billing interval is ready for checkout. Readiness requires the Stripe key, selected Price ID, webhook-signing secret, and valid return origin; production requires a live key and HTTPS. It contains no assumed price amounts. |
 | GET /billing/status | Authenticated | Returns trial/subscription state and checkout/portal configuration indicators. |
-| POST /billing/checkout | Authenticated | Creates a hosted Stripe subscription checkout session only when the secret key, selected Price ID, and public URL are configured. |
+| POST /billing/checkout | Authenticated | Creates a hosted Stripe subscription checkout session only when the secret key, selected Price ID, webhook-signing secret, and public URL are configured. |
 | POST /billing/portal | Authenticated | Creates a Stripe billing-portal session for a workspace with a linked Stripe customer. |
 | POST /billing/webhook | Stripe signature | Verifies a timestamped Stripe-Signature and applies supported subscription lifecycle events idempotently. |
 | POST /leads | Public | Stores a walkthrough request after required consent, field validation, honeypot and rate-limit checks. SMTP notification is optional. |
 | GET /sales/leads | Authenticated operator allowlist | Lists contact requests only when the signed-in user's email is in COMPLYGUARD_ADMIN_EMAILS. |
 
-Checkout and the billing portal return a service-unavailable response until real provider values are configured. No payment provider credentials or successful live transaction are included in this repository.
+The signup flow opens a plan-review screen for paid selections, then sends the user to Stripe-hosted Checkout only when that interval is configured. Checkout and the billing portal return a service-unavailable response until real provider values are configured. No payment provider credentials or successful live transaction are included in this repository.
 
 ## Storage and operational behavior
 
-SQLite is the local-development fallback. When `COMPLYGUARD_DATABASE_URL` is set, the API uses the pooled PostgreSQL adapter; each tenant operation sets transaction-local RLS context and still applies explicit tenant predicates. PostgreSQL migrations are authoritative for that backend. The runtime role must not own protected tables or have superuser/BYPASSRLS privileges. See `docs/POSTGRES_OPERATIONS.md` for migration and recovery boundaries.
+SQLite is the local-development fallback. When `COMPLYGUARD_DATABASE_URL` is set, the API uses the pooled PostgreSQL adapter; each tenant operation sets transaction-local RLS context and still applies explicit tenant predicates. PostgreSQL migrations are authoritative for that backend. The runtime role must not own protected tables or have superuser/BYPASSRLS privileges. Tenant RLS covers evidence artifacts, system-control status, and evidence links. See `docs/POSTGRES_OPERATIONS.md` for migration and recovery boundaries.
+
+Evidence objects use opaque tenant-scoped keys, never public ACLs, and include server-side encryption on S3 (`AES256` by default or a configured KMS key). Downloads are authenticated through the API and rechecked against the stored SHA-256. Local files are stored under an ignored private data directory for development only. Configure `COMPLYGUARD_EVIDENCE_S3_BUCKET`, `COMPLYGUARD_EVIDENCE_SSE`, and `COMPLYGUARD_CLAMAV_HOST` before enabling production uploads. The current upload slice does not include version history, an approval UI, expiration reminders, or malware quarantine review.
 
 The SQLite backup utility is `backend/backup_db.py`. The PostgreSQL backup image has been built and its one-shot worker has passed a GitHub Actions run: it created an age-encrypted dump, uploaded it to a temporary Moto S3 endpoint, verified the remote SHA-256, restored into a clean PostgreSQL database, compared all 12 application-table fingerprints, and passed post-restore tenant/RLS/API checks. CI also started the continuous sidecar, verified a new successful remote-digest backup, and observed a healthy status. That test endpoint is an emulator, not the deployment's real object store. Production backup acceptance still requires the selected provider's bucket/workload identity, server-side encryption and lifecycle policy, external monitoring, and a recovery rehearsal with measured RPO/RTO.
 
@@ -66,7 +73,7 @@ The default API deployment is same-origin behind Nginx, whose HTTP listener need
 
 - The questionnaire covers a configured subset of screening questions. It does not determine legal status or establish full EU AI Act compliance.
 - The catalog is a small versioned timeline snapshot. It does not contain complete provision-level requirements, automatic change monitoring, legal review, or a system-specific applicability decision.
-- Assessment findings are suggestions for human review. Evidence attachments, assigned tasks, approval/decision workflows, and date-stamped review decisions are not yet implemented.
+- Assessment findings are suggestions for human review. Manual evidence upload and source-linked coverage are implemented, but approval/sign-off, version history, expiry, assigned tasks, and decision workflows are not. The product does not determine legal applicability.
 - Scanner coverage is pattern-based and can miss or misclassify input.
 - Framework mapping values are illustrative references, not independent framework audits.
 - Hash-linked audit records provide database-level tamper evidence, not externally immutable logging or SOC 2 certification.

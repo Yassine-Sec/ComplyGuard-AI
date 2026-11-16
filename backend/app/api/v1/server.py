@@ -12,8 +12,10 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+import base64
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
 
@@ -26,6 +28,9 @@ from app.domain.models import (
 from app.services.assessment_engine import EUAIActEngine
 from app.services.billing_service import BillingService
 from app.services.compliance_mapper import UnifiedComplianceMapper
+from app.services.evidence_service import EvidenceValidationError, inspect_upload, scan_evidence
+from app.services.evidence_storage import EvidenceStorage
+from app.services.governance_catalog import controls_for_risk
 from app.services.pii_guardrails import GuardrailsScanner
 from app.services.report_generator import ReportGeneratorService
 from app.services.regulatory_catalog import get_eu_ai_act_catalog
@@ -56,6 +61,7 @@ PUBLIC_ROUTES = {
 PASSWORD_MIN_LENGTH = 12
 SESSION_SECONDS = 3600
 ASSESSMENT_SCHEMA_VERSION = "assessment-schema-v1"
+BILLING_ADMIN_ROLES = frozenset({UserRole.OWNER, UserRole.ADMIN})
 _DUMMY_PASSWORD_HASH = SecurityManager.hash_password("invalid-credential-padding")
 
 
@@ -75,16 +81,74 @@ def _safe_equal(left: str, right: str) -> bool:
     return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
 
 
+def _security_response_headers(content_type: str) -> Dict[str, str]:
+    if content_type.startswith("text/html"):
+        csp = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    else:
+        csp = "default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    return {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Content-Security-Policy": csp,
+        "Cache-Control": "no-store",
+    }
+
+
+def _allowed_origins() -> set[str]:
+    configured = os.environ.get("COMPLYGUARD_ALLOWED_ORIGINS")
+    if configured is None:
+        configured = "http://127.0.0.1:4174,http://localhost:4174,http://127.0.0.1:4175,http://localhost:4175"
+    return {item.strip() for item in configured.split(",") if item.strip()}
+
+
+def _cookie_value(headers: Dict[str, Any], name: str) -> str:
+    jar = SimpleCookie()
+    try:
+        jar.load(_header(headers, "Cookie"))
+    except Exception:
+        return ""
+    morsel = jar.get(name)
+    return morsel.value if morsel else ""
+
+
+def _session_cookie_name() -> str:
+    return "__Host-cg_session" if os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"} else "cg_session"
+
+
+def _session_response_headers(method: str, path: str, headers: Dict[str, Any], status: int, payload: Any) -> tuple[Any, list[str]]:
+    """Set browser-only session cookies, while preserving Bearer responses for API clients."""
+    clean_path = urllib.parse.urlparse(path).path
+    secure = os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"}
+    secure_flag = "; Secure" if secure else ""
+    cookie_name = _session_cookie_name()
+    cookie_headers: list[str] = []
+
+    if status in {200, 201} and isinstance(payload, dict) and isinstance(payload.get("access_token"), str):
+        token = payload["access_token"]
+        csrf_token = secrets.token_urlsafe(32)
+        cookie_headers.append(f"{cookie_name}={token}; Path=/; Max-Age={SESSION_SECONDS}; HttpOnly; SameSite=Lax{secure_flag}")
+        cookie_headers.append(f"cg_csrf={csrf_token}; Path=/; Max-Age={SESSION_SECONDS}; SameSite=Lax{secure_flag}")
+        if _header(headers, "Origin"):
+            payload = {key: value for key, value in payload.items() if key not in {"access_token", "token_type"}}
+    elif clean_path in {"/api/v1/auth/logout", "/api/v1/auth/password/reset"} and method.upper() == "POST" and status == 200:
+        cookie_headers.append(f"{cookie_name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure_flag}")
+        cookie_headers.append(f"cg_csrf=; Path=/; Max-Age=0; SameSite=Lax{secure_flag}")
+    return payload, cookie_headers
+
+
 class ComplyGuardAPIRouter:
     """API dispatcher. Authenticated handlers always resolve tenant from the session."""
 
-    def __init__(self, db_path: Optional[str] = None, seed_demo: bool = False):
+    def __init__(self, db_path: Optional[str] = None, seed_demo: bool = False, evidence_storage: Optional[EvidenceStorage] = None):
         database_url = os.environ.get("COMPLYGUARD_DATABASE_URL") if db_path is None else None
         if database_url:
             from app.db.postgres_store import PostgresStore
             self.store = PostgresStore(database_url)
         else:
             self.store = SQLiteStore(db_path)
+        self.evidence_storage = evidence_storage or EvidenceStorage()
         # Kept only for backwards constructor compatibility; customer instances are never seeded.
         if seed_demo:
             self._seed_demo_data()
@@ -168,11 +232,75 @@ class ComplyGuardAPIRouter:
             "plan_tier": tenant.plan_tier.value,
         }
 
-    def _authenticate(self, headers: Dict[str, Any]) -> Tuple[Optional[Tuple[User, Tenant, Dict[str, Any]]], Optional[Tuple[int, Dict[str, Any], str]]]:
+    @staticmethod
+    def _evidence_payload(item: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "id": item["id"], "system_id": item["system_id"],
+            "file_name": item["original_filename"], "content_type": item["content_type"],
+            "size_bytes": item["size_bytes"], "sha256": item["sha256"],
+            "uploaded_by": item["uploaded_by"], "review_status": item["review_status"],
+            "scan_status": item["scan_status"], "uploaded_at": item["uploaded_at"],
+            "control_ids": item["control_ids"],
+        }
+
+    def _system_readiness(self, tenant_id: str, model_id: str) -> Optional[Dict[str, Any]]:
+        model = self.store.model_for_tenant(tenant_id, model_id)
+        if not model:
+            return None
+        assessment = self.store.latest_assessment_for_model(tenant_id, model_id)
+        risk_tier = (assessment or {}).get("risk_tier")
+        controls = controls_for_risk(risk_tier)
+        self.store.ensure_control_status(tenant_id, model_id, [item["id"] for item in controls])
+        statuses = self.store.control_statuses(tenant_id, model_id)
+        evidence = self.store.evidence_for_system(tenant_id, model_id)
+        evidence_by_control: Dict[str, list[Dict[str, Any]]] = {}
+        for artifact in evidence:
+            payload = self._evidence_payload(artifact)
+            for control_id in artifact["control_ids"]:
+                evidence_by_control.setdefault(control_id, []).append(payload)
+        control_rows = []
+        covered = 0
+        for control in controls:
+            linked = evidence_by_control.get(control["id"], [])
+            status = statuses.get(control["id"], "MISSING")
+            if linked and status == "MISSING":
+                status = "IN_REVIEW"
+            if status in {"IN_REVIEW", "APPROVED"}:
+                covered += 1
+            control_rows.append({**control, "status": status, "evidence": linked})
+        total = len(control_rows)
+        return {
+            "system_id": model_id,
+            "system_name": model.name,
+            "framework_id": "EU_AI_ACT_V1",
+            "framework_version": "2026-07-27 consolidated text",
+            "risk_tier": risk_tier,
+            "scope_established": assessment is not None,
+            "evidence_coverage_percent": round(covered * 100 / total) if total else 0,
+            "covered_controls": covered,
+            "total_controls": total,
+            "open_controls": total - covered,
+            "measurement": "Evidence coverage only; this is not a compliance score or legal conclusion.",
+            "controls": control_rows,
+        }
+
+    def _authenticate(self, headers: Dict[str, Any], method: str = "GET") -> Tuple[Optional[Tuple[User, Tenant, Dict[str, Any]]], Optional[Tuple[int, Dict[str, Any], str]]]:
         authorization = _header(headers, "Authorization")
-        if not authorization.startswith("Bearer "):
+        cookie_session = False
+        if authorization.startswith("Bearer "):
+            token = authorization[7:].strip()
+        else:
+            token = _cookie_value(headers, _session_cookie_name())
+            cookie_session = bool(token)
+        if not token:
             return None, _json_error("Authentication required.", 401)
-        claims = SecurityManager.decode_jwt(authorization[7:].strip())
+        if cookie_session and method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            origin = _header(headers, "Origin")
+            cookie_csrf = _cookie_value(headers, "cg_csrf")
+            request_csrf = _header(headers, "X-CSRF-Token")
+            if origin not in _allowed_origins() or not cookie_csrf or not request_csrf or not _safe_equal(cookie_csrf, request_csrf):
+                return None, _json_error("The request could not be verified. Refresh the page and try again.", 403)
+        claims = SecurityManager.decode_jwt(token)
         if not claims:
             return None, _json_error("Session is invalid or expired. Sign in again.", 401)
         tenant_claim = claims.get("tenant_id")
@@ -219,6 +347,8 @@ class ComplyGuardAPIRouter:
             return _json_error("Enter a valid email address.", 400)
         if not self._validate_password(password):
             return _json_error(f"Use a password between {PASSWORD_MIN_LENGTH} and 128 characters.", 400)
+        if body.get("consent") is not True:
+            return _json_error("Accept the terms and privacy notice before creating a workspace.", 400)
         require_verification = self._email_verification_required()
         if require_verification and not self._smtp_configured():
             return _json_error("Email verification is required, but SMTP is not configured. Ask the administrator to finish email setup.", 503)
@@ -244,7 +374,7 @@ class ComplyGuardAPIRouter:
         self.store.record_audit_event(
             tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
             action="WORKSPACE_CREATED", resource_type="TENANT", resource_id=tenant.id,
-            payload_changes={"workspace_name": tenant.name},
+            payload_changes={"workspace_name": tenant.name, "terms_and_privacy_consent": True},
         )
         if require_verification:
             try:
@@ -292,8 +422,8 @@ class ComplyGuardAPIRouter:
             return _json_error("Choose a valid plan and billing period.", 400)
         price_id = BillingService.price_id(tier, period)
         secret = os.environ.get("STRIPE_SECRET_KEY", "")
-        if not secret or not price_id:
-            return _json_error("Checkout is not configured yet. Send a sales request and the team can arrange access.", 503)
+        if not secret or not price_id or not BillingService.checkout_ready(tier, period):
+            return _json_error("Checkout is not fully configured for this deployment. No charge was made.", 503)
         base = os.environ.get("COMPLYGUARD_PUBLIC_URL", "").rstrip("/")
         if not base or (os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"} and not base.startswith("https://")):
             return _json_error("Set COMPLYGUARD_PUBLIC_URL to the deployed HTTPS origin before enabling checkout.", 503)
@@ -406,6 +536,9 @@ class ComplyGuardAPIRouter:
         clean_path = urllib.parse.urlparse(path).path
         method = method.upper()
         body = body if isinstance(body, dict) else {}
+        origin = _header(headers, "Origin")
+        if origin and origin not in _allowed_origins():
+            return _json_error("This request origin is not allowed.", 403)
         if (method, clean_path) in {("GET", "/api/health"), ("GET", "/api/v1/health")}:
             return 200, {"status": "HEALTHY", "version": "1.1.0", "storage": self.store.storage_backend, "authentication": "required", "audit_integrity": "checked_per_workspace"}, "application/json"
 
@@ -478,13 +611,15 @@ class ComplyGuardAPIRouter:
         if (method, clean_path) == ("POST", "/api/v1/billing/webhook"):
             return self._handle_webhook(body, headers)
 
-        authenticated, auth_error = self._authenticate(headers)
+        authenticated, auth_error = self._authenticate(headers, method)
         if auth_error:
             return auth_error
         user, tenant, claims = authenticated
 
         if clean_path == "/api/v1/regulatory/catalog" and method == "GET":
             return 200, get_eu_ai_act_catalog(), "application/json"
+        if clean_path == "/api/v1/frameworks" and method == "GET":
+            return 200, {"frameworks": self.store.framework_catalog()}, "application/json"
 
         if clean_path == "/api/v1/auth/me" and method == "GET":
             return 200, {"user": self._public_user(user, tenant), "subscription": {
@@ -504,8 +639,12 @@ class ComplyGuardAPIRouter:
                 "billing_portal_available": bool(tenant.stripe_customer_id and os.environ.get("STRIPE_SECRET_KEY")),
             }, "application/json"
         if clean_path == "/api/v1/billing/checkout" and method == "POST":
+            if user.role not in BILLING_ADMIN_ROLES:
+                return _json_error("Only workspace owners and administrators can manage billing.", 403)
             return self._stripe_checkout(user, tenant, body)
         if clean_path == "/api/v1/billing/portal" and method == "POST":
+            if user.role not in BILLING_ADMIN_ROLES:
+                return _json_error("Only workspace owners and administrators can manage billing.", 403)
             return self._stripe_portal(tenant)
         if clean_path == "/api/v1/sales/leads" and method == "GET":
             allowlist = {email.strip().casefold() for email in os.environ.get("COMPLYGUARD_ADMIN_EMAILS", "").split(",") if email.strip()}
@@ -523,12 +662,28 @@ class ComplyGuardAPIRouter:
                 return _json_error("Type the exact workspace name to confirm deletion.", 400)
             if not SecurityManager.verify_password(str(body.get("password", "")), user.password_hash):
                 return _json_error("The password is incorrect.", 401)
+            try:
+                for artifact in self.store.evidence_for_tenant(tenant.id):
+                    self.evidence_storage.delete(artifact["object_key"])
+            except Exception:
+                return _json_error("Private evidence could not be fully removed. Workspace deletion was stopped; retry after storage is available.", 503)
             self.store.delete_workspace(tenant.id)
             return 200, {"message": "Workspace and its stored records were deleted."}, "application/json"
 
         if method in {"POST", "PUT", "PATCH", "DELETE"}:
-            if user.role == UserRole.AUDITOR_READONLY:
+            if user.role == UserRole.AUDITOR_READONLY and clean_path != "/api/v1/auth/password/change":
                 return _json_error("This account has read-only access.", 403)
+            if user.role == UserRole.DEVELOPER:
+                contributor_paths = (
+                    (method == "POST" and clean_path in {
+                        "/api/v1/auth/logout", "/api/v1/auth/password/change",
+                        "/api/v1/models", "/api/v1/evidence", "/api/v1/guardrails/scan",
+                    })
+                    or (method == "PATCH" and clean_path.startswith("/api/v1/models/")
+                        and clean_path.count("/") == 4)
+                )
+                if not contributor_paths:
+                    return _json_error("Contributor access is limited to system records, evidence, and personal account security.", 403)
             write_error = self._write_access(tenant)
             if write_error and clean_path not in {"/api/v1/auth/password/change", "/api/v1/account/delete"}:
                 return write_error
@@ -586,6 +741,99 @@ class ComplyGuardAPIRouter:
                 ip_address=_header(headers, "X-Real-IP", ""),
             )
             return 201, {"model_id": model.id, "message": "AI system added to this workspace."}, "application/json"
+
+        if clean_path.startswith("/api/v1/models/") and clean_path.endswith("/readiness") and method == "GET":
+            model_id = clean_path.removeprefix("/api/v1/models/").removesuffix("/readiness").strip("/")
+            if not model_id or "/" in model_id:
+                return _json_error("AI system not found in this workspace.", 404)
+            readiness = self._system_readiness(tenant.id, model_id)
+            return (200, readiness, "application/json") if readiness else _json_error("AI system not found in this workspace.", 404)
+
+        if clean_path.startswith("/api/v1/models/") and clean_path.endswith("/evidence") and method == "GET":
+            model_id = clean_path.removeprefix("/api/v1/models/").removesuffix("/evidence").strip("/")
+            if not model_id or "/" in model_id or not self.store.model_for_tenant(tenant.id, model_id):
+                return _json_error("AI system not found in this workspace.", 404)
+            items = self.store.evidence_for_system(tenant.id, model_id)
+            return 200, {"evidence": [self._evidence_payload(item) for item in items]}, "application/json"
+
+        if clean_path == "/api/v1/evidence" and method == "POST":
+            model_id = str(body.get("model_id", ""))
+            control_id = str(body.get("control_id", ""))
+            if not model_id or not control_id:
+                return _json_error("Choose an AI system and an applicable control.", 400)
+            model = self.store.model_for_tenant(tenant.id, model_id)
+            if not model:
+                return _json_error("AI system not found in this workspace.", 404)
+            readiness = self._system_readiness(tenant.id, model_id)
+            control = next((item for item in readiness["controls"] if item["id"] == control_id), None) if readiness else None
+            if not control:
+                return _json_error("That control is not in the current evidence scope for this system.", 400)
+            try:
+                file_name, content_type, content = inspect_upload(body.get("file_name"), body.get("content_type"), body.get("content_base64"))
+                scan_status = scan_evidence(content)
+            except EvidenceValidationError as error:
+                return _json_error(str(error), 400)
+            except RuntimeError:
+                return _json_error("Secure evidence storage or malware scanning is not available. Try again later.", 503)
+
+            evidence_id = str(uuid.uuid4())
+            digest = hashlib.sha256(content).hexdigest()
+            try:
+                object_key = self.evidence_storage.put(tenant.id, evidence_id, content, digest)
+                self.store.save_evidence_artifact(
+                    evidence_id=evidence_id, tenant_id=tenant.id, system_id=model_id,
+                    control_id=control_id, original_filename=file_name, content_type=content_type,
+                    size_bytes=len(content), sha256=digest, object_key=object_key,
+                    uploaded_by=user.id, scan_status=scan_status,
+                )
+            except RuntimeError:
+                try:
+                    if "object_key" in locals():
+                        self.evidence_storage.delete(object_key)
+                except Exception:
+                    pass
+                return _json_error("Secure evidence storage is not configured. No evidence was saved.", 503)
+            except Exception:
+                try:
+                    if "object_key" in locals():
+                        self.evidence_storage.delete(object_key)
+                except Exception:
+                    pass
+                return _json_error("The evidence record could not be saved. Please try again.", 500)
+
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="EVIDENCE_UPLOADED", resource_type="EVIDENCE_ARTIFACT", resource_id=evidence_id,
+                payload_changes={"system_id": model_id, "control_id": control_id, "sha256": digest, "size_bytes": len(content), "scan_status": scan_status},
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            stored = self.store.evidence_artifact_for_tenant(tenant.id, evidence_id)
+            return 201, {"evidence": self._evidence_payload(stored), "message": "Evidence uploaded and linked for human review."}, "application/json"
+
+        if clean_path.startswith("/api/v1/evidence/") and clean_path.endswith("/download") and method == "GET":
+            evidence_id = clean_path.removeprefix("/api/v1/evidence/").removesuffix("/download").strip("/")
+            if not evidence_id or "/" in evidence_id:
+                return _json_error("Evidence was not found in this workspace.", 404)
+            artifact = self.store.evidence_artifact_for_tenant(tenant.id, evidence_id)
+            if not artifact:
+                return _json_error("Evidence was not found in this workspace.", 404)
+            try:
+                content = self.evidence_storage.get(artifact["object_key"], int(artifact["size_bytes"]))
+            except (OSError, RuntimeError, ValueError):
+                return _json_error("Evidence is not available from private storage.", 503)
+            digest = hashlib.sha256(content).hexdigest()
+            if len(content) != int(artifact["size_bytes"]) or not hmac.compare_digest(digest, artifact["sha256"]):
+                return _json_error("Evidence integrity verification failed.", 500)
+            self.store.record_audit_event(
+                tenant_id=tenant.id, actor_id=user.id, actor_email=user.email,
+                action="EVIDENCE_DOWNLOADED", resource_type="EVIDENCE_ARTIFACT", resource_id=evidence_id,
+                payload_changes={"system_id": artifact["system_id"], "sha256": digest, "size_bytes": artifact["size_bytes"]},
+                ip_address=_header(headers, "X-Real-IP", ""),
+            )
+            return 200, {
+                "file_name": artifact["original_filename"], "content_type": "application/octet-stream",
+                "sha256": digest, "content_base64": base64.b64encode(content).decode("ascii"),
+            }, "application/json"
 
         if clean_path.startswith("/api/v1/models/") and method == "PATCH":
             model_id = clean_path.removeprefix("/api/v1/models/")
@@ -869,26 +1117,21 @@ api_router = ComplyGuardAPIRouter()
 class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
     server_version = "ComplyGuardAPI"
 
-    def _set_headers(self, status: int, content_type: str = "application/json") -> None:
+    def _set_headers(self, status: int, content_type: str = "application/json", extra_headers: Optional[list[str]] = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type + ("; charset=utf-8" if content_type.startswith("text/") or content_type == "application/json" else ""))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        if content_type.startswith("text/html"):
-            csp = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-        else:
-            csp = "default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-        self.send_header("Content-Security-Policy", csp)
-        self.send_header("Cache-Control", "no-store")
+        for name, value in _security_response_headers(content_type).items():
+            self.send_header(name, value)
         origin = self.headers.get("Origin", "")
-        allowed = {item.strip() for item in os.environ.get("COMPLYGUARD_ALLOWED_ORIGINS", "http://127.0.0.1:4174,http://localhost:4174,http://127.0.0.1:4175,http://localhost:4175").split(",") if item.strip()}
+        allowed = _allowed_origins()
         if origin in allowed:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Stripe-Signature")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, Stripe-Signature, X-CSRF-Token")
+            self.send_header("Access-Control-Allow-Credentials", "true")
+        for cookie in extra_headers or []:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
 
     def do_OPTIONS(self) -> None:
@@ -896,7 +1139,8 @@ class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         status, payload, content_type = api_router.handle_request("GET", self.path, {}, dict(self.headers))
-        self._set_headers(status, content_type)
+        payload, response_headers = _session_response_headers("GET", self.path, dict(self.headers), status, payload)
+        self._set_headers(status, content_type, response_headers)
         self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
     def _handle_json_request(self, method: str) -> None:
@@ -919,7 +1163,8 @@ class ComplyGuardHTTPRequestHandler(BaseHTTPRequestHandler):
                 headers["_raw_body"] = raw.decode("utf-8")
                 headers["X-Real-IP"] = self.client_address[0]
                 status, payload, content_type = api_router.handle_request(method, self.path, payload_data, headers)
-        self._set_headers(status, content_type)
+        payload, response_headers = _session_response_headers(method, self.path, dict(self.headers), status, payload)
+        self._set_headers(status, content_type, response_headers)
         self.wfile.write(payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
 
     def do_POST(self) -> None:

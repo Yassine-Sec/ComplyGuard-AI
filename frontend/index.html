@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ComplyGuard · AI governance workspace</title>
-    <!-- Modern Typography: Inter & JetBrains Mono -->
+    <meta name="description" content="A private workspace for documenting AI systems, reviewing risk, following regulatory sources and keeping assessment evidence together.">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="page-type" content="software">
+    <meta name="site-kind" content="software">
+    <!-- A restrained editorial type system for the workspace. -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="tailwind.config.js"></script>
@@ -18,63 +22,13 @@
         }
 
         body {
-            background-color: #09090b;
-            color: #f4f4f5;
-            font-family: 'Inter', sans-serif;
+            background-color: #f2f0e9;
+            color: #1e2a24;
+            font-family: 'Manrope', sans-serif;
             -webkit-font-smoothing: antialiased;
             position: relative;
             isolation: isolate;
         }
-
-        .workspace-atmosphere {
-            position: fixed;
-            inset: 0;
-            z-index: -1;
-            overflow: hidden;
-            pointer-events: none;
-            background:
-                radial-gradient(ellipse at 84% 8%, rgba(35, 67, 49, .23), transparent 38%),
-                radial-gradient(ellipse at 4% 72%, rgba(106, 77, 48, .10), transparent 30%);
-        }
-        .workspace-atmosphere::after {
-            content: "";
-            position: absolute;
-            width: 30rem;
-            height: 30rem;
-            top: -20rem;
-            right: 3%;
-            border-radius: 50%;
-            background: rgba(63, 106, 79, .12);
-            filter: blur(70px);
-            animation: atmosphereDrift 26s ease-in-out infinite alternate;
-        }
-        .workspace-thread {
-            position: absolute;
-            width: min(100vw, 1440px);
-            height: min(84vh, 780px);
-            top: 0;
-            right: 0;
-            opacity: .34;
-        }
-        .workspace-thread path {
-            fill: none;
-            stroke: url(#thread-gradient);
-            stroke-width: 1;
-            stroke-linecap: round;
-            stroke-dasharray: 2 13;
-            animation: threadTravel 34s linear infinite;
-        }
-        .workspace-thread path:nth-of-type(2) { animation-duration: 46s; animation-direction: reverse; opacity: .64; }
-        .workspace-thread circle {
-            fill: #93aa82;
-            opacity: .42;
-            transform-box: fill-box;
-            transform-origin: center;
-            animation: nodePulse 8s ease-in-out infinite;
-        }
-        @keyframes threadTravel { to { stroke-dashoffset: -180; } }
-        @keyframes nodePulse { 0%, 100% { opacity: .18; transform: scale(.82); } 50% { opacity: .55; transform: scale(1); } }
-        @keyframes atmosphereDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-34px, 20px, 0); } }
 
         /* Emil Kowalski Design Engineering Rules */
         button, .interactive-btn {
@@ -87,13 +41,7 @@
         button:active, .interactive-btn:active {
             transform: scale(0.97);
         }
-        article {
-            transition: transform 220ms var(--ease-out), border-color 220ms var(--ease-out), background-color 220ms var(--ease-out);
-        }
-        article:hover {
-            transform: translateY(-2px);
-            border-color: rgba(113, 141, 116, .45);
-        }
+        article { transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out); }
 
         /* Origin-aware dialog modal */
         .modal-enter {
@@ -122,33 +70,16 @@
 
         /* Custom Scrollbar */
         ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #09090b; }
-        ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
-        ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+        ::-webkit-scrollbar-track { background: #f2f0e9; }
+        ::-webkit-scrollbar-thumb { background: #c9cbc1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #aab2a7; }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
         }
     </style>
-    <link rel="stylesheet" href="workspace.css?v=20261115.1">
+    <link rel="stylesheet" href="workspace.css?v=20261115.11">
 </head>
 <body class="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-400 auth-pending">
-
-    <div class="workspace-atmosphere" aria-hidden="true">
-        <svg class="workspace-thread" viewBox="0 0 1440 780" preserveAspectRatio="xMaxYMin slice">
-            <defs>
-                <linearGradient id="thread-gradient" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stop-color="#82957c" stop-opacity=".08" />
-                    <stop offset="54%" stop-color="#8d9f79" stop-opacity=".48" />
-                    <stop offset="100%" stop-color="#b68a5c" stop-opacity=".12" />
-                </linearGradient>
-            </defs>
-            <path d="M730 -90 C890 10 895 95 1040 126 S1250 218 1140 286 1000 393 1156 478 1315 584 1240 790" />
-            <path d="M1032 -90 C890 55 1018 144 1204 184 S1394 310 1270 374 1088 474 1200 566 1268 666 1180 800" />
-            <circle cx="1040" cy="126" r="2.3" />
-            <circle cx="1156" cy="478" r="2" style="animation-delay: -3s" />
-            <circle cx="1270" cy="374" r="1.8" style="animation-delay: -5s" />
-        </svg>
-    </div>
 
     <main id="auth-screen" class="auth-screen" hidden>
         <section class="auth-entry">
@@ -164,7 +95,7 @@
                     <button type="button" data-auth-mode="register" role="tab" aria-selected="false">Create workspace</button>
                 </div>
                 <form id="login-form" class="auth-form" autocomplete="on">
-                    <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254" /></label>
+                    <label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
                     <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
                     <button class="auth-submit" type="submit">Enter workspace <span aria-hidden="true">↗</span></button>
                     <button class="auth-text-button" type="button" data-auth-mode="forgot">Forgot your password?</button>
@@ -174,9 +105,18 @@
                     <label>Workspace name<input name="company_name" autocomplete="organization" required maxlength="120" /></label>
                     <label>Work email<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
                     <label>Password <small>12 characters or more</small><input name="password" type="password" autocomplete="new-password" minlength="12" required maxlength="128" /></label>
+                    <fieldset class="registration-plans">
+                        <legend>Choose your workspace plan</legend>
+                        <p>Start with the workspace that fits your team. Paid features activate only after a confirmed checkout.</p>
+                        <div id="registration-plan-list" class="registration-plan-list" role="radiogroup" aria-label="Workspace plan">
+                            <label class="registration-plan-choice is-selected"><input type="radio" name="plan_tier" value="starter" checked /><span class="registration-plan-copy"><strong>Starter</strong><span>One small inventory and guided screening.</span><small>14-day trial · up to 3 systems</small></span><span class="registration-plan-check" aria-hidden="true">✓</span></label>
+                            <p class="registration-plan-loading" role="status">Loading current plan options…</p>
+                        </div>
+                        <p class="registration-plan-note">Plan selection never grants paid access by itself. Checkout and plan prices are currently not configured.</p>
+                    </fieldset>
                     <label class="auth-consent"><input name="consent" type="checkbox" required /><span>I agree to the <a data-legal="terms" href="/terms.html">terms</a> and have read the <a data-legal="privacy" href="/privacy.html">privacy notice</a>.</span></label>
                     <button class="auth-submit" type="submit">Create a 14-day workspace <span aria-hidden="true">↗</span></button>
-                    <p class="auth-footnote">No card is needed to begin. The trial is limited to 3 registered systems.</p>
+                    <p class="auth-footnote">No card is needed for the Starter trial. The selected paid plan begins only after payment is confirmed.</p>
                 </form>
                 <form id="forgot-form" class="auth-form" autocomplete="on" hidden>
                     <p class="auth-form-intro">Enter the email on your account. If email delivery is configured, we will send a one-time reset link.</p>
@@ -205,63 +145,104 @@
         </aside>
     </main>
 
-    <!-- Top Enterprise Navigation -->
-    <header class="border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md sticky top-0 z-40">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center space-x-4">
-                <button type="button" aria-label="Open overview" class="flex items-center space-x-3 cursor-pointer border-0 bg-transparent p-0 text-left" data-action="switch-view" data-view="overview">
-                    <div class="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-900/30">
-                        CG
-                    </div>
-                    <div>
-                        <span class="font-bold tracking-tight text-white text-base">ComplyGuard <span class="text-emerald-400">AI</span></span>
-                        <span class="hidden sm:inline-block ml-2 text-[10px] font-mono uppercase bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-800/50">EU AI Act Workspace</span>
-                    </div>
+    <!-- Workspace navigation -->
+    <header class="workspace-header sticky top-0 z-40">
+        <div class="workspace-header-inner max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="workspace-brand-group">
+                <button type="button" aria-label="Open overview" class="workspace-brand" data-action="switch-view" data-view="overview">
+                    <span class="workspace-brand-mark" aria-hidden="true">CG</span>
+                    <span class="workspace-brand-name">ComplyGuard <em>AI</em></span>
+                    <span class="workspace-brand-context">Workspace</span>
                 </button>
-
-                <nav class="hidden xl:flex items-center space-x-1 pl-8">
-                    <button data-action="switch-view" data-view="overview" id="nav-overview" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800 text-white">Overview</button>
-                    <button data-action="switch-view" data-view="inventory" id="nav-inventory" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Model Registry</button>
-                    <button data-action="switch-view" data-view="assessment" id="nav-assessment" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">AI Act Wizard</button>
-                    <button data-action="switch-view" data-view="regulatory" id="nav-regulatory" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Regulatory Center</button>
-                    <button data-action="switch-view" data-view="guardrails" id="nav-guardrails" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">PII & Safety Scanner</button>
-                    <button data-action="switch-view" data-view="reports" id="nav-reports" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Reports</button>
-                    <button data-action="switch-view" data-view="audit" id="nav-audit" class="interactive-btn px-3 py-1.5 text-xs font-medium rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800/60">Audit Trail</button>
+                <nav class="workspace-nav-desktop" aria-label="Workspace sections">
+                    <button data-action="switch-view" data-view-nav="overview" data-view="overview" aria-current="page">Overview</button>
+                    <button data-action="switch-view" data-view-nav="inventory" data-view="inventory">Registry</button>
+                    <button data-action="switch-view" data-view-nav="assessment" data-view="assessment">Assessment</button>
+                    <button data-action="switch-view" data-view-nav="regulatory" data-view="regulatory">Regulatory</button>
+                    <button data-action="switch-view" data-view-nav="guardrails" data-view="guardrails">Scanner</button>
+                    <button data-action="switch-view" data-view-nav="reports" data-view="reports">Reports</button>
+                    <button data-action="switch-view" data-view-nav="audit" data-view="audit">Audit trail</button>
                 </nav>
-                <select aria-label="Workspace section" data-action="workspace-nav" class="xl:hidden w-[92px] rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-200">
-                    <option value="">Menu</option>
-                    <option value="overview">Overview</option>
-                    <option value="inventory">Registry</option>
-                    <option value="assessment">Assessment</option>
-                    <option value="regulatory">Regulatory</option>
-                    <option value="guardrails">Scanner</option>
-                    <option value="reports">Reports</option>
-                    <option value="audit">Audit</option>
-                    <option value="plans">Plans</option>
-                </select>
+                <details class="workspace-mobile-navigation" id="workspace-mobile-navigation">
+                    <summary aria-label="Open workspace navigation">
+                        <span>Menu</span>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+                    </summary>
+                    <nav class="workspace-mobile-menu" aria-label="Workspace sections">
+                        <p>Go to</p>
+                        <button data-action="switch-view" data-view-nav="overview" data-view="overview" aria-current="page">Overview</button>
+                        <button data-action="switch-view" data-view-nav="inventory" data-view="inventory">System registry</button>
+                        <button data-action="switch-view" data-view-nav="assessment" data-view="assessment">Risk assessment</button>
+                        <button data-action="switch-view" data-view-nav="regulatory" data-view="regulatory">Regulatory sources</button>
+                        <button data-action="switch-view" data-view-nav="guardrails" data-view="guardrails">Safety scanner</button>
+                        <button data-action="switch-view" data-view-nav="reports" data-view="reports">Reports</button>
+                        <button data-action="switch-view" data-view-nav="audit" data-view="audit">Audit trail</button>
+                    </nav>
+                </details>
             </div>
 
-            <div class="flex items-center space-x-3">
-                <span id="backend-connection-status" class="hidden sm:inline-flex items-center gap-1.5 text-[10px] text-zinc-400"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>Connecting</span>
-                <button data-action="open-pricing" class="interactive-btn hidden sm:flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800/90 border border-zinc-700/80 text-zinc-200 hover:border-zinc-600">
-                    <span class="w-2 h-2 rounded-full bg-zinc-400"></span>
-                    <span>Plans</span>
+            <div class="workspace-header-actions">
+                <span id="backend-connection-status" class="workspace-connection-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span class="workspace-connection-label">Connecting</span></span>
+                <div class="workspace-avatar" id="workspace-user-avatar" aria-hidden="true">CG</div>
+                <span id="workspace-user-name" class="workspace-user-name">Workspace</span>
+                <button type="button" id="account-open-button" data-action="open-account" class="workspace-header-icon" aria-label="Account settings" title="Account settings">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6.5" r="3"/><path d="M3.8 17c.7-3.2 2.8-4.8 6.2-4.8s5.5 1.6 6.2 4.8"/></svg>
                 </button>
-                <div class="h-4 w-px bg-zinc-800"></div>
-                <div class="flex items-center space-x-2 pl-1">
-                    <div id="workspace-user-avatar" class="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-medium text-zinc-300" aria-hidden="true">
-                        CG
-                    </div>
-                    <span id="workspace-user-name" class="text-xs font-medium text-zinc-300 hidden lg:inline">Workspace</span>
-                </div>
-                <button type="button" id="account-open-button" data-action="open-account" aria-label="Account settings" class="interactive-btn text-[11px] text-zinc-400 hover:text-white">Account</button>
-                <button type="button" id="sign-out-button" class="interactive-btn text-[11px] text-zinc-400 hover:text-white" aria-label="Sign out" title="Sign out">Sign out</button>
+                <button type="button" id="sign-out-button" class="workspace-header-icon" aria-label="Sign out" title="Sign out">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5H4.8c-.7 0-1.3.6-1.3 1.3v10.4c0 .7.6 1.3 1.3 1.3H8M11 6l4 4-4 4m4-4H7"/></svg>
+                </button>
             </div>
         </div>
     </header>
 
     <!-- Main Workspace Container -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="workspace-main flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <section id="view-checkout" class="hidden checkout-view" aria-labelledby="checkout-title">
+            <div class="checkout-heading" data-enter="fade-up">
+                <div class="checkout-kicker"><span>ACCOUNT</span><i aria-hidden="true"></i><span>PLAN</span><i aria-hidden="true"></i><strong>PAYMENT</strong></div>
+                <h1 id="checkout-title">Your plan, <em>clearly set.</em></h1>
+                <p>Review your selection before continuing. Payment is handled by Stripe, and your workspace stays on Starter until the subscription is confirmed.</p>
+            </div>
+            <div class="checkout-progress" aria-label="Checkout progress">
+                <span class="is-complete"><b>01</b> Account</span><i aria-hidden="true"></i><span class="is-complete"><b>02</b> Plan</span><i aria-hidden="true"></i><span class="is-current"><b>03</b> Secure checkout</span>
+            </div>
+            <div class="checkout-layout">
+                <article class="checkout-plan-card" aria-labelledby="checkout-plan-name">
+                    <div class="checkout-plan-top"><span>YOUR SELECTION</span><span class="checkout-plan-mark" aria-hidden="true">CG</span></div>
+                    <h2 id="checkout-plan-name">Professional</h2>
+                    <p id="checkout-plan-description" class="checkout-plan-description">For teams reviewing systems across departments.</p>
+                    <div class="checkout-capacity"><span aria-hidden="true">↗</span><strong id="checkout-capacity">Up to 15 registered AI systems</strong></div>
+                    <div class="checkout-plan-divider"></div>
+                    <h3>Included in this plan</h3>
+                    <ul id="checkout-feature-list" class="checkout-feature-list"><li><span aria-hidden="true">✓</span>Workspace review tools</li></ul>
+                    <p class="checkout-plan-foot">Your current Starter workspace remains available if you leave checkout.</p>
+                </article>
+                <section class="checkout-payment-card" aria-labelledby="checkout-payment-title">
+                    <div class="checkout-payment-head">
+                        <span class="checkout-payment-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></span>
+                        <div><span class="checkout-payment-eyebrow">PAYMENT</span><h2 id="checkout-payment-title">Continue securely</h2></div>
+                    </div>
+                    <p class="checkout-payment-intro">Choose a billing interval. Stripe will show the final amount and terms before you confirm.</p>
+                    <fieldset class="checkout-period-fieldset">
+                        <legend>Billing interval</legend>
+                        <div id="checkout-period-list" class="checkout-period-list"></div>
+                    </fieldset>
+                    <p id="checkout-configured-note" class="checkout-price-note" hidden>The selected interval is configured. The exact total will be shown on Stripe’s secure checkout page before payment.</p>
+                    <div id="checkout-unavailable" class="checkout-unavailable" hidden>
+                        <span class="checkout-unavailable-mark" aria-hidden="true">i</span>
+                        <p>Paid checkout has not been configured for this plan in this deployment. No charge will be made, and your Starter trial remains active.</p>
+                    </div>
+                    <p id="checkout-status" class="checkout-status" role="status" aria-live="polite"></p>
+                    <button id="checkout-start-button" class="checkout-primary" type="button" data-action="start-checkout" disabled>Secure checkout unavailable <span aria-hidden="true">↗</span></button>
+                    <p class="checkout-secure-note"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Card details are entered on Stripe, not stored by ComplyGuard.</p>
+                    <div class="checkout-secondary-actions">
+                        <button type="button" id="checkout-keep-starter" data-action="keep-starter">Continue with Starter</button>
+                        <a id="checkout-sales-link" href="#contact">Talk to our team</a>
+                    </div>
+                </section>
+            </div>
+        </section>
 
         <!-- ========================================================================= -->
         <!-- VIEW 1: EXECUTIVE OVERVIEW -->
@@ -269,7 +250,7 @@
         <div id="view-overview" class="space-y-8">
             <section class="overview-story" aria-labelledby="overview-title">
                 <div class="overview-story-copy">
-                    <div class="overview-kicker"><span></span> YOUR GOVERNANCE WORKSPACE <b id="overview-plan-label">14 DAY TRIAL</b></div>
+                    <div class="overview-kicker"><span></span> GOVERNANCE / OVERVIEW</div>
                     <h1 id="overview-title">A clearer record<br/>for every <em>AI system.</em></h1>
                     <p>Bring system context, screening and follow-up into one reviewable thread. Start with one system; the workspace will keep each next step attached to it.</p>
                     <div class="overview-actions"><button data-action="open-model" class="overview-primary">Add your first system <span>↗</span></button><button data-action="open-guide" class="overview-secondary">How this workspace works</button></div>
@@ -296,11 +277,11 @@
                     <p class="text-sm text-zinc-400 mt-1">Your AI inventory, review status, and evidence trail.</p>
                 </div>
                 <div class="flex items-center gap-3">
-                    <button data-action="start-assessment" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950 flex items-center space-x-2">
+                    <button data-action="start-assessment" class="interactive-btn overview-primary">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
                         <span>New readiness assessment</span>
                     </button>
-                    <button data-action="download-latest-report" class="interactive-btn px-3 py-2 text-xs font-medium rounded-lg bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-zinc-200">
+                    <button data-action="download-latest-report" class="interactive-btn overview-secondary">
                         Open print-ready dossier
                     </button>
                 </div>
@@ -317,7 +298,7 @@
                             <span>Score appears after an assessment</span>
                         </div>
                     </div>
-                    <div class="w-12 h-12 rounded-xl bg-emerald-950/60 border border-emerald-800/50 flex items-center justify-center text-emerald-400 font-bold">
+                    <div class="workspace-metric-icon metric-score-icon w-12 h-12 rounded-xl bg-emerald-950/60 border border-emerald-800/50 flex items-center justify-center text-emerald-400 font-bold">
                         —
                     </div>
                 </div>
@@ -333,7 +314,7 @@
                 <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800/90">
                     <div class="text-xs font-medium text-zinc-400 uppercase tracking-wider">Annex III High Risk</div>
                     <div class="text-3xl font-extrabold text-amber-400 mt-1"><span id="metric-high-risk-count">—</span> <span class="text-xs font-normal text-zinc-500">Flagged</span></div>
-                    <div class="text-xs text-amber-500/90 mt-1">Based on registry status</div>
+                    <div class="text-xs text-amber-500/90 mt-1 metric-risk-note">Based on registry status</div>
                 </div>
 
                 <!-- Audit Integrity -->
@@ -361,7 +342,7 @@
                     <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-bold text-zinc-300">EU AI Act</span>
-                            <span class="text-[10px] font-mono bg-blue-950 text-blue-400 px-1.5 py-0.5 rounded border border-blue-800/40">2024/1689</span>
+                            <span class="framework-chip framework-chip-blue text-[10px] font-mono px-1.5 py-0.5 rounded border">2024/1689</span>
                         </div>
                         <div id="framework-score-eu" class="text-2xl font-bold text-white mt-2">—</div>
                         <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
@@ -373,7 +354,7 @@
                     <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-bold text-zinc-300">ISO/IEC 42001</span>
-                            <span class="text-[10px] font-mono bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-800/40">AIMS:2023</span>
+                            <span class="framework-chip framework-chip-green text-[10px] font-mono px-1.5 py-0.5 rounded border">AIMS:2023</span>
                         </div>
                         <div id="framework-score-iso" class="text-2xl font-bold text-white mt-2">—</div>
                         <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
@@ -397,7 +378,7 @@
                     <div class="p-4 rounded-lg bg-zinc-950/70 border border-zinc-800">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-bold text-zinc-300">GDPR Art. 22</span>
-                            <span class="text-[10px] font-mono bg-amber-950 text-amber-400 px-1.5 py-0.5 rounded border border-amber-800/40">Privacy</span>
+                            <span class="framework-chip framework-chip-clay text-[10px] font-mono px-1.5 py-0.5 rounded border">Privacy</span>
                         </div>
                         <div id="framework-score-gdpr" class="text-2xl font-bold text-white mt-2">—</div>
                         <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
@@ -443,7 +424,7 @@
         <div id="view-assessment" class="hidden space-y-6">
             <div class="assessment-toolbar flex items-center justify-between gap-3 border-b border-zinc-800 pb-4">
                 <div>
-                    <h2 class="text-xl font-bold text-white">EU AI Act Readiness Assessment</h2>
+                    <h2 class="workspace-view-title text-xl font-bold text-white">EU AI Act Readiness Assessment</h2>
                     <p class="text-xs text-zinc-400">Questionnaire screening across selected risk and control topics. Review results with qualified counsel.</p>
                 </div>
                 <div class="flex items-center space-x-2">
@@ -658,7 +639,7 @@
         <!-- ========================================================================= -->
         <div id="view-guardrails" class="hidden space-y-6">
             <div class="border-b border-zinc-800 pb-4">
-                <h2 class="text-xl font-bold text-white">Text safety scan</h2>
+                <h2 class="workspace-view-title text-xl font-bold text-white">Text safety scan</h2>
                 <p class="text-xs text-zinc-400">Check text against configured PII patterns and prompt-injection phrases. Findings are heuristic, not a full data-protection review.</p>
             </div>
 
@@ -693,7 +674,7 @@
 
         <div id="view-reports" class="hidden space-y-6">
             <div class="flex flex-col gap-3 border-b border-zinc-800 pb-4 sm:flex-row sm:items-end sm:justify-between">
-                <div><h2 class="text-xl font-bold text-white">Reports and review records</h2><p class="text-xs text-zinc-400">Saved assessments for this workspace. Open a printable copy when you need it.</p></div>
+                <div><h2 class="workspace-view-title text-xl font-bold text-white">Reports and review records</h2><p class="text-xs text-zinc-400">Saved assessments for this workspace. Open a printable copy when you need it.</p></div>
                 <button type="button" data-action="start-assessment" class="interactive-btn rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-600">Start an assessment ↗</button>
             </div>
             <div id="report-list" class="space-y-3" aria-live="polite"><p class="text-sm text-zinc-400">Loading workspace reports…</p></div>
@@ -727,7 +708,7 @@
         <div id="view-audit" class="hidden space-y-6">
             <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
                 <div>
-                <h2 class="text-xl font-bold text-white">Hash-chained Audit Trail</h2>
+                <h2 class="workspace-view-title text-xl font-bold text-white">Hash-chained Audit Trail</h2>
                 <p class="text-xs text-zinc-400">Workspace events linked with SHA-256 digests; this is not a SOC 2 certification.</p>
                 </div>
                 <button data-action="verify-audit" class="interactive-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white flex items-center space-x-1.5">
@@ -773,15 +754,20 @@
         <div id="view-inventory" class="hidden space-y-6">
             <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
                 <div>
-                    <h2 class="text-xl font-bold text-white">AI system registry</h2>
-                    <p class="text-xs text-zinc-400">Records saved to your workspace.</p>
+                    <h2 class="workspace-view-title text-xl font-bold text-white">AI system registry</h2>
+                    <p class="text-xs text-zinc-300">Systems, review scope and evidence in one workspace record.</p>
                 </div>
                 <button data-action="open-model" class="interactive-btn px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center space-x-1.5">
                     <span>+ Catalog New System</span>
                 </button>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="inventory-cards-grid">
+            <aside class="governance-note" aria-label="Evidence scope note">
+                <span class="governance-note-mark" aria-hidden="true">i</span>
+                <p><strong>Evidence coverage is not a compliance score.</strong> Screening suggests which prompts to review; applicability and legal interpretation need a qualified human reviewer. Uploaded files stay private to this workspace.</p>
+            </aside>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6" id="inventory-cards-grid">
                 <!-- Dynamically rendered -->
             </div>
         </div>
@@ -812,38 +798,10 @@
         </form>
     </div>
 
-    <!-- Pricing Modal -->
-    <div id="pricing-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div role="dialog" aria-modal="true" aria-labelledby="pricing-modal-title" aria-describedby="plan-sync-status" class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-4xl w-full p-6 sm:p-8 space-y-6 max-h-[90vh] overflow-y-auto">
-            <div class="flex items-center justify-between border-b border-zinc-800 pb-4">
-                <div>
-                    <h3 id="pricing-modal-title" class="text-xl font-bold text-white">Choose a path for your workspace</h3>
-                    <p id="plan-sync-status" class="text-xs text-zinc-400">Loading plan catalogue…</p>
-                </div>
-                <button data-action="close-pricing" class="interactive-btn text-zinc-400 hover:text-white text-lg font-bold">✕</button>
-            </div>
-
-            <div id="pricing-plan-grid" class="grid grid-cols-1 md:grid-cols-3 gap-5" aria-live="polite"><p class="text-sm text-zinc-400">Loading the workspace plans…</p></div>
-        </div>
-    </div>
-
-    <div id="sales-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="sales-modal-title">
-        <form id="sales-form" class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div class="flex items-start justify-between gap-4 border-b border-zinc-800 pb-4"><div><span class="text-[10px] font-mono tracking-[.15em] text-emerald-300">COMPLYGUARD / WALKTHROUGH</span><h2 id="sales-modal-title" class="text-xl font-semibold text-white mt-1">Tell us what you are reviewing.</h2><p class="text-xs text-zinc-400 mt-1">Your request is saved securely. Email follow-up requires the deployment mail settings.</p></div><button type="button" data-action="close-sales" class="text-zinc-400 hover:text-white" aria-label="Close">✕</button></div>
-            <label class="sales-field">Your name<input name="name" autocomplete="name" required maxlength="120" /></label>
-            <label class="sales-field">Work email<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
-            <label class="sales-field">Company<input name="company" autocomplete="organization" required maxlength="120" /></label>
-            <label class="sales-field">What would you like to review?<textarea name="interest" rows="3" maxlength="1500" placeholder="A rough outline is enough."></textarea></label>
-            <label class="sales-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
-            <label class="sales-consent"><input name="consent" type="checkbox" required /><span>I agree that ComplyGuard may use these details to respond to this request. See the <a data-legal="privacy" href="/privacy.html">privacy notice</a>.</span></label>
-            <div class="flex items-center justify-between gap-3"><button type="button" data-action="close-sales" class="text-xs text-zinc-400 hover:text-white">Cancel</button><button id="sales-submit" type="submit" class="interactive-btn rounded-md bg-emerald-700 hover:bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white">Request a walkthrough <span aria-hidden="true">↗</span></button></div>
-        </form>
-    </div>
-
     <div id="account-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
         <section class="modal-enter bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex items-start justify-between gap-4 border-b border-zinc-800 pb-4"><div><span class="text-[10px] font-mono tracking-[.14em] text-emerald-300">WORKSPACE / ACCOUNT</span><h2 id="account-modal-title" class="text-xl font-semibold text-white mt-1">Your account and data.</h2></div><button type="button" data-action="close-account" class="text-zinc-400 hover:text-white" aria-label="Close">✕</button></div>
-            <dl class="account-facts"><div><dt>Account</dt><dd id="account-email-value">—</dd></div><div><dt>Workspace</dt><dd id="account-workspace-value">—</dd></div><div><dt>Plan state</dt><dd id="account-plan-value">—</dd></div></dl>
+            <dl class="account-facts"><div><dt>Account</dt><dd id="account-email-value">—</dd></div><div><dt>Workspace</dt><dd id="account-workspace-value">—</dd></div></dl>
             <p class="text-xs text-zinc-400 leading-relaxed">Model records, assessments, reports and audit events are stored in this workspace. You can request a copy or close the workspace below. Closing permanently removes this workspace’s database records.</p>
             <button type="button" id="manage-billing-button" hidden class="interactive-btn rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-700">Manage subscription ↗</button>
             <form id="delete-workspace-form" class="delete-workspace-form">
@@ -879,7 +837,7 @@
 
     <div id="app-toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs text-zinc-100 shadow-xl"></div>
 
-    <script src="app.js?v=20261115.11" defer></script>
+    <script src="app.js?v=20261115.19" defer></script>
 
 </body>
 </html>

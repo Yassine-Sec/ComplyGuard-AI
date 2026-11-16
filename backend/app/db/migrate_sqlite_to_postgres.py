@@ -16,7 +16,12 @@ from typing import Any
 TABLES = (
     ("tenants", "id"),
     ("users", "id"),
+    ("compliance_frameworks", "id"),
+    ("framework_controls", "id"),
     ("ai_models", "id"),
+    ("evidence_artifacts", "id"),
+    ("system_control_status", "tenant_id,system_id,control_id"),
+    ("system_control_evidence", "tenant_id,system_id,control_id,evidence_id"),
     ("assessments", "id"),
     ("reports", "id"),
     ("audit_logs", "sequence"),
@@ -27,7 +32,8 @@ TABLES = (
     ("auth_sessions", "jti"),
     ("schema_meta", "key"),
 )
-DATA_TABLES = tuple(name for name, _ in TABLES if name != "schema_meta")
+SEEDED_TABLES = {"compliance_frameworks", "framework_controls"}
+DATA_TABLES = tuple(name for name, _ in TABLES if name not in {"schema_meta", *SEEDED_TABLES})
 
 
 def _canonical_row(row: dict[str, Any]) -> str:
@@ -64,7 +70,11 @@ def _fingerprint(rows: list[dict[str, Any]]) -> str:
     return digest.hexdigest()
 
 
-def migrate(source_path: str, target_url: str) -> dict[str, dict[str, Any]]:
+def _row_sort_key(row: dict[str, Any], columns: str):
+    return tuple(row[column] for column in columns.split(","))
+
+
+def migrate(source_path: str, target_url: str, *, evidence_source_root: str | None = None) -> dict[str, dict[str, Any]]:
     try:
         import psycopg
         from psycopg.rows import dict_row
@@ -76,6 +86,10 @@ def migrate(source_path: str, target_url: str) -> dict[str, dict[str, Any]]:
         raise FileNotFoundError(f"SQLite source database not found: {source_file}")
     source_uri = f"file:{source_file.as_posix()}?mode=ro"
     result: dict[str, dict[str, Any]] = {}
+    from ..services.evidence_storage import EvidenceStorage
+    source_root = evidence_source_root or os.environ.get("COMPLYGUARD_EVIDENCE_LOCAL_PATH")
+    source_storage = EvidenceStorage(local_root=source_root)
+    target_storage = EvidenceStorage()
     with sqlite3.connect(source_uri, uri=True) as source:
         source.row_factory = sqlite3.Row
         source.execute("PRAGMA query_only = ON")
@@ -108,7 +122,23 @@ def migrate(source_path: str, target_url: str) -> dict[str, dict[str, Any]]:
                         statement = f"INSERT INTO {table} ({columns_sql}) VALUES ({placeholders}) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
                     else:
                         statement = f"INSERT INTO {table} ({columns_sql}) VALUES ({placeholders})"
-                    if sqlite_rows:
+                    if table == "evidence_artifacts" and sqlite_rows:
+                        for row in sqlite_rows:
+                            content = source_storage.get_local(row["object_key"])
+                            digest = hashlib.sha256(content).hexdigest()
+                            if len(content) != row["size_bytes"] or digest != row["sha256"]:
+                                raise RuntimeError(f"Evidence integrity check failed for {row['id']}; migration stopped")
+                            if target_storage.bucket or os.environ.get("ENVIRONMENT", "development").casefold() in {"prod", "production"}:
+                                destination_key = target_storage.put(row["tenant_id"], row["id"], content, digest)
+                            else:
+                                destination_key = target_storage._object_key(row["tenant_id"], row["id"])
+                                source_object = (source_storage.local_root / row["object_key"]).resolve()
+                                destination_object = (target_storage.local_root / destination_key).resolve()
+                                if source_object != destination_object:
+                                    destination_key = target_storage.put(row["tenant_id"], row["id"], content, digest)
+                            if destination_key != row["object_key"]:
+                                raise RuntimeError("Evidence object key changed during migration; review storage paths before retrying")
+                    if sqlite_rows and table not in SEEDED_TABLES:
                         values = [tuple(
                             bool(row[column]) if column == "is_verified" else row[column]
                             for column in target_columns
@@ -116,8 +146,8 @@ def migrate(source_path: str, target_url: str) -> dict[str, dict[str, Any]]:
                         target.cursor().executemany(statement, values)
                     postgres_rows = target.execute(f"SELECT * FROM {table} ORDER BY {key_column}").fetchall()
                     target_dicts = [dict(row) for row in postgres_rows]
-                    source_sorted = sorted(sqlite_rows, key=lambda row: row[key_column])
-                    target_sorted = sorted(target_dicts, key=lambda row: row[key_column])
+                    source_sorted = sorted(sqlite_rows, key=lambda row: _row_sort_key(row, key_column))
+                    target_sorted = sorted(target_dicts, key=lambda row: _row_sort_key(row, key_column))
                     source_fingerprint = _fingerprint(source_sorted)
                     target_fingerprint = _fingerprint(target_sorted)
                     if len(source_sorted) != len(target_sorted) or source_fingerprint != target_fingerprint:
