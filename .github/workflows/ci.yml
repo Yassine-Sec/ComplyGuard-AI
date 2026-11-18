@@ -103,6 +103,9 @@ jobs:
           COMPLYGUARD_PUBLIC_URL=http://localhost:3000
           COMPLYGUARD_ALLOWED_ORIGINS=http://localhost:3000
           COMPLYGUARD_REQUIRE_EMAIL_VERIFICATION=false
+          # This disposable smoke tenant follows the MFA setup/verification unit tests.
+          # Production keeps the Compose default of requiring privileged-role MFA.
+          COMPLYGUARD_REQUIRE_PRIVILEGED_MFA=false
           EOF
           export AWS_REGION=us-east-1
           export AWS_ACCESS_KEY_ID=ci-access-key
