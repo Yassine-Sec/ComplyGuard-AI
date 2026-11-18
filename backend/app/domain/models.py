@@ -98,6 +98,10 @@ class User:
     tenant_id: str = ""
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     is_verified: bool = False
+    is_active: bool = True
+    mfa_enabled: bool = False
+    mfa_secret_ciphertext: Optional[str] = None
+    mfa_last_step: int = -1
 
 
 @dataclass

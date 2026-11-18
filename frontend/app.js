@@ -15,6 +15,7 @@ let requestedBillingPeriod = 'monthly';
 let pendingPlanPromise = null;
 let checkoutReturnState = '';
 let checkoutInProgress = false;
+let mfaEnrollmentComplete = false;
 
 function setAuthMessage(message, tone = 'normal') {
   const node = document.getElementById('auth-message');
@@ -52,6 +53,11 @@ function requireAuthentication(message = '') {
   document.body.classList.add('auth-required');
   const screen = document.getElementById('auth-screen');
   if (screen) screen.hidden = false;
+  document.querySelector('.auth-switch')?.removeAttribute('hidden');
+  document.getElementById('mfa-setup-panel').hidden = true;
+  document.getElementById('mfa-code-field').hidden = true;
+  document.querySelector('#login-form [name="mfa_code"]').value = '';
+  document.querySelector('#login-form button[type="submit"]').innerHTML = 'Enter workspace <span aria-hidden="true">↗</span>';
   setAuthMode('login');
   if (message) setAuthMessage(message, 'error');
 }
@@ -60,10 +66,359 @@ function acceptSession(result) {
   accessToken = result.access_token || '';
   currentUser = result.user;
   setWorkspaceIdentity(result.user);
+  if (result.user?.mfa_required && !result.user?.mfa_enabled) {
+    showMfaSetup();
+    return;
+  }
   document.body.classList.remove('auth-required', 'auth-pending');
   document.getElementById('auth-screen').hidden = true;
   initializeWorkspace();
   continueWithRequestedPlan();
+}
+
+function showMfaSetup() {
+  document.body.classList.remove('auth-pending');
+  document.body.classList.add('auth-required');
+  document.getElementById('auth-screen').hidden = false;
+  document.querySelector('.auth-switch')?.setAttribute('hidden', '');
+  document.querySelectorAll('#auth-screen .auth-form').forEach(form => { form.hidden = true; });
+  document.getElementById('auth-message').textContent = '';
+  document.getElementById('mfa-setup-panel').hidden = false;
+}
+
+async function startMfaSetup() {
+  const button = document.getElementById('mfa-setup-start');
+  const message = document.getElementById('mfa-setup-error');
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    const setup = await api('/auth/mfa/setup', { method: 'POST', body: '{}' });
+    document.getElementById('mfa-setup-secret').textContent = setup.secret;
+    document.getElementById('mfa-setup-secret-wrap').hidden = false;
+    document.getElementById('mfa-confirm-form').hidden = false;
+    button.hidden = true;
+    document.querySelector('#mfa-confirm-form input[name="code"]')?.focus();
+  } catch (error) {
+    message.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
+async function confirmMfaSetup(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const code = new FormData(form).get('code');
+  const message = document.getElementById('mfa-setup-error');
+  try {
+    const result = await api('/auth/mfa/confirm', { method: 'POST', body: JSON.stringify({ code }) });
+    document.getElementById('mfa-recovery-codes').textContent = result.recovery_codes.join('\n');
+    document.getElementById('mfa-recovery-wrap').hidden = false;
+    form.hidden = true;
+    document.getElementById('mfa-setup-secret-wrap').querySelector('p').hidden = true;
+    currentUser = result.user || currentUser;
+    currentUser.mfa_enabled = true;
+    accessToken = result.access_token || accessToken;
+    document.getElementById('mfa-setup-complete').disabled = true;
+    mfaEnrollmentComplete = true;
+  } catch (error) {
+    message.textContent = error.message;
+  }
+}
+
+function finishMfaSetup() {
+  if (!mfaEnrollmentComplete || !document.getElementById('mfa-recovery-saved').checked) return;
+  document.getElementById('mfa-setup-panel').hidden = true;
+  document.body.classList.remove('auth-required', 'auth-pending');
+  document.getElementById('auth-screen').hidden = true;
+  initializeWorkspace();
+}
+
+function renderTeamWorkspace({ members = [], invites = [] }) {
+  const membersNode = document.getElementById('team-members-list');
+  const inviteNode = document.getElementById('team-invites-list');
+  const roles = [
+    ['admin', 'Administrator'], ['compliance_officer', 'Compliance Officer'],
+    ['developer', 'Contributor'], ['auditor_readonly', 'External Auditor'],
+  ];
+  membersNode.innerHTML = members.length ? members.map(member => {
+    const roleControl = member.role === 'owner'
+      ? '<span class="workspace-role-lock">Workspace owner</span>'
+      : `<select data-member-role aria-label="Role for ${escapeHtml(member.email)}" ${currentUser?.role !== 'owner' && member.role === 'admin' ? 'disabled' : ''}>${roles.map(([value, label]) => `<option value="${value}" ${member.role === value ? 'selected' : ''} ${value === 'admin' && currentUser?.role !== 'owner' ? 'disabled' : ''}>${label}</option>`).join('')}</select>`;
+    const accessButton = member.role === 'owner' ? '' : `<button type="button" data-action="toggle-member" data-member-active="${member.is_active ? 'true' : 'false'}">${member.is_active ? 'Suspend access' : 'Restore access'}</button>`;
+    return `<article class="workspace-member-row" data-member-row="${escapeHtml(member.id)}"><div class="workspace-member-copy"><strong>${escapeHtml(member.full_name)}</strong><span>${escapeHtml(member.email)}</span><small>${member.is_active ? 'Active' : 'Suspended'} · ${member.is_verified ? 'Email verified' : 'Email not verified'}</small></div><div class="workspace-member-actions">${roleControl}<button type="button" data-action="save-member-role" ${member.role === 'owner' || (currentUser?.role !== 'owner' && member.role === 'admin') ? 'disabled' : ''}>Save role</button>${accessButton}</div></article>`;
+  }).join('') : '<p class="workspace-admin-loading">No members were returned for this workspace.</p>';
+  const pending = invites.filter(invite => !invite.accepted_at && !invite.revoked_at && Number(invite.expires_at) > Date.now() / 1000);
+  inviteNode.innerHTML = pending.length ? pending.map(invite => `<article class="workspace-invite-row"><div><strong>${escapeHtml(invite.email)}</strong><span>${escapeHtml(readable(invite.role))} · expires ${escapeHtml(localDate(new Date(Number(invite.expires_at) * 1000).toISOString()))}</span></div><button type="button" data-action="revoke-invite" data-invite-id="${escapeHtml(invite.id)}">Revoke</button></article>`).join('') : '<p class="workspace-admin-loading">No pending invitations.</p>';
+}
+
+async function loadTeamWorkspace() {
+  if (!['owner', 'admin'].includes(currentUser?.role)) {
+    document.getElementById('team-members-list').innerHTML = '<p class="workspace-admin-loading">Team access is managed by a workspace owner or administrator.</p>';
+    document.getElementById('team-invites-list').innerHTML = '';
+    return;
+  }
+  const [members, invites] = await Promise.all([api('/team/members'), api('/team/invites')]);
+  renderTeamWorkspace({ members: members.members, invites: invites.invites });
+}
+
+async function submitTeamInvite(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form).entries());
+  data.system_ids = [...document.getElementById('auditor-system-scope').selectedOptions].map(option => option.value);
+  data.expires_in_days = Number(data.expires_in_days);
+  const status = document.getElementById('team-invite-status');
+  status.textContent = 'Creating invitation…';
+  try {
+    const result = await api('/team/invites', { method: 'POST', body: JSON.stringify(data) });
+    status.textContent = result.invite_token
+      ? `Invitation created. Share this one-time link securely: ${location.origin}/workspace/?invite=${encodeURIComponent(result.invite_token)}`
+      : result.invite?.email_sent ? 'Invitation sent by email.' : 'Invitation created.';
+    form.reset();
+    document.getElementById('auditor-scope-field').hidden = true;
+    await loadTeamWorkspace();
+  } catch (error) { status.textContent = error.message; }
+}
+
+async function updateMemberAccess(button, includeRole) {
+  const row = button.closest('[data-member-row]');
+  const payload = {};
+  if (includeRole) payload.role = row.querySelector('[data-member-role]')?.value;
+  else payload.is_active = button.dataset.memberActive !== 'true';
+  try {
+    await api(`/team/members/${encodeURIComponent(row.dataset.memberRow)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    notifyUser('Team access updated.');
+    await loadTeamWorkspace();
+  } catch (error) { notifyUser(error.message, 'error'); }
+}
+
+async function revokeTeamInvite(button) {
+  try {
+    await api(`/team/invites/${encodeURIComponent(button.dataset.inviteId)}/revoke`, { method: 'POST', body: '{}' });
+    await loadTeamWorkspace();
+    notifyUser('Invitation revoked.');
+  } catch (error) { notifyUser(error.message, 'error'); }
+}
+
+function updateSystemSelect(select, emptyLabel = 'Choose a system') {
+  if (!select) return;
+  select.innerHTML = `<option value="">${emptyLabel}</option>` + models.map(model => `<option value="${escapeHtml(model.id)}">${escapeHtml(model.name)}</option>`).join('');
+}
+
+function renderGitHubConnections(connections = []) {
+  const node = document.getElementById('github-connections-list');
+  node.innerHTML = connections.length ? connections.map(connection => {
+    const latest = connection.runs?.[0];
+    const snapshot = latest?.snapshot || {};
+    const fileStatus = snapshot.files ? `Model card ${snapshot.files['MODEL_CARD.md'] ? 'found' : 'not found'} · Security file ${snapshot.files['SECURITY.md'] ? 'found' : 'not found'}` : 'No successful repository snapshot yet';
+    return `<article class="workspace-source-row"><div class="workspace-source-copy"><strong>${escapeHtml(connection.repo_owner)}/${escapeHtml(connection.repo_name)}</strong><span>${escapeHtml(models.find(model => model.id === connection.system_id)?.name || 'AI system')} · ${latest?.status === 'SUCCEEDED' ? 'Collected' : latest?.status || 'Waiting for first scan'}</span><small>${escapeHtml(fileStatus)}${snapshot.branch_protection ? ` · Branch protection ${snapshot.branch_protection.enabled ? 'enabled' : 'not detected'}` : ''}</small>${latest ? `<code>SHA-256 ${escapeHtml(latest.snapshot_sha256.slice(0, 18))}… · ${escapeHtml(localDate(latest.created_at))}</code>` : ''}</div><div class="workspace-source-actions"><button type="button" data-action="scan-github" data-connection-id="${escapeHtml(connection.id)}" ${connection.due ? '' : 'disabled'}>${connection.due ? 'Scan now' : 'Next scan scheduled'}</button><button type="button" data-action="revoke-github" data-connection-id="${escapeHtml(connection.id)}">Disconnect</button></div></article>`;
+  }).join('') : '<p class="workspace-admin-loading">No repositories connected.</p>';
+}
+
+async function loadGitHubConnections() {
+  updateSystemSelect(document.getElementById('github-system-select'));
+  const response = await api('/integrations/github');
+  renderGitHubConnections(response.connections);
+}
+
+function renderGuardApiKeys(keys = []) {
+  const node = document.getElementById('guard-key-list');
+  if (!node) return;
+  node.innerHTML = keys.length ? keys.map(key => `<article class="workspace-source-row"><div class="workspace-source-copy"><strong>${escapeHtml(key.key_prefix)}••••</strong><span>${key.revoked_at ? 'Revoked' : 'Active'} · Created ${escapeHtml(localDate(key.created_at))}</span><small>Key ID ${escapeHtml(key.id.slice(0, 12))}…</small></div>${key.revoked_at ? '' : `<div class="workspace-source-actions"><button type="button" data-action="revoke-guard-key" data-key-id="${escapeHtml(key.id)}">Revoke key</button></div>`}</article>`).join('') : '<p class="workspace-admin-loading">No system keys have been issued.</p>';
+}
+
+function renderGuardEvents(events = []) {
+  const node = document.getElementById('guard-event-list');
+  if (!node) return;
+  node.innerHTML = events.length ? events.map(item => {
+    const piiTypes = [...new Set([...(item.findings?.prompt_pii_types || []), ...(item.findings?.response_pii_types || [])])];
+    const labels = [...piiTypes, ...(item.findings?.prompt_injection_detected ? ['Prompt injection'] : []), ...(item.findings?.response_injection_detected ? ['Response injection'] : [])];
+    return `<article class="guard-event-row"><div><strong>${escapeHtml(localDate(item.created_at))}</strong><small>${escapeHtml(item.risk_level)} · ${Number(item.latency_ms) || 0} ms${labels.length ? ` · ${escapeHtml(labels.join(', '))}` : ' · No configured pattern matched'}</small></div><span class="guard-event-status ${item.decision === 'BLOCK' ? 'is-blocked' : ''}">${escapeHtml(item.decision)}</span><code>Prompt HMAC ${escapeHtml(item.prompt_hmac_sha256.slice(0, 16))}… · Response HMAC ${escapeHtml(item.response_hmac_sha256.slice(0, 16))}…</code></article>`;
+  }).join('') : '<p class="workspace-admin-loading">No runtime inspection events for this system yet.</p>';
+}
+
+async function refreshGuardRuntime() {
+  const select = document.getElementById('guard-system-select');
+  const systemId = select?.value;
+  const keysNode = document.getElementById('guard-key-list');
+  const eventsNode = document.getElementById('guard-event-list');
+  if (!systemId) {
+    if (keysNode) keysNode.innerHTML = '<p class="workspace-admin-loading">Add an AI system before creating a scoped key.</p>';
+    if (eventsNode) eventsNode.innerHTML = '<p class="workspace-admin-loading">Add an AI system to view inspection history.</p>';
+    return;
+  }
+  const canManage = ['owner', 'admin'].includes(currentUser?.role);
+  try {
+    const requests = [api(`/guard/events?system_id=${encodeURIComponent(systemId)}`)];
+    if (canManage) requests.push(api(`/guard/keys?system_id=${encodeURIComponent(systemId)}`));
+    const [eventResult, keyResult] = await Promise.all(requests);
+    renderGuardEvents(eventResult.events || []);
+    if (canManage) renderGuardApiKeys(keyResult.keys || []);
+  } catch (error) {
+    if (keysNode && canManage) keysNode.textContent = `Could not load system keys: ${error.message}`;
+    if (eventsNode) eventsNode.textContent = `Could not load inspection history: ${error.message}`;
+  }
+}
+
+async function loadGuardRuntime() {
+  const panel = document.getElementById('guard-runtime-management');
+  const keyManagement = document.getElementById('guard-key-management');
+  const permitted = ['owner', 'admin', 'compliance_officer'].includes(currentUser?.role);
+  if (panel) panel.hidden = !permitted;
+  if (!permitted) return;
+  if (!models.length) await loadModels();
+  const select = document.getElementById('guard-system-select');
+  const previous = select?.value;
+  updateSystemSelect(select, 'Choose an AI system');
+  if (select && previous && models.some(model => model.id === previous)) select.value = previous;
+  else if (select && models.length) select.value = models[0].id;
+  if (keyManagement) keyManagement.hidden = !['owner', 'admin'].includes(currentUser?.role);
+  await refreshGuardRuntime();
+}
+
+async function submitGuardApiKey(event) {
+  event.preventDefault();
+  const status = document.getElementById('guard-key-status');
+  const reveal = document.getElementById('guard-key-reveal');
+  const keyCode = document.getElementById('guard-key-value');
+  reveal.hidden = true;
+  status.textContent = 'Creating a key for this system…';
+  try {
+    const result = await api('/guard/keys', { method: 'POST', body: JSON.stringify({ system_id: document.getElementById('guard-system-select')?.value }) });
+    keyCode.textContent = result.api_key;
+    reveal.hidden = false;
+    status.textContent = 'Key created. Copy and store it in your server secret manager.';
+    await refreshGuardRuntime();
+  } catch (error) { status.textContent = error.message; }
+}
+
+async function revokeGuardApiKey(button) {
+  if (!button.dataset.keyId) return;
+  button.disabled = true;
+  try {
+    await api(`/guard/keys/${encodeURIComponent(button.dataset.keyId)}/revoke`, { method: 'POST', body: '{}' });
+    document.getElementById('guard-key-reveal').hidden = true;
+    await refreshGuardRuntime();
+    notifyUser('System key revoked.');
+  } catch (error) { notifyUser(error.message, 'error'); button.disabled = false; }
+}
+
+async function copyGuardApiKey() {
+  const value = document.getElementById('guard-key-value')?.textContent || '';
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    notifyUser('System key copied. Store it securely; this is the only display.');
+  } catch (_) { notifyUser('Copy failed. Select the key and copy it manually.', 'error'); }
+}
+
+async function submitGitHubConnection(event) {
+  event.preventDefault();
+  const status = document.getElementById('github-connect-status');
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  payload.installation_id = Number(payload.installation_id);
+  status.textContent = 'Requesting a restricted GitHub installation token…';
+  try {
+    const result = await api('/integrations/github', { method: 'POST', body: JSON.stringify(payload) });
+    status.textContent = `Snapshot saved for ${result.snapshot.repository}. It is marked for human review.`;
+    event.currentTarget.reset();
+    await loadGitHubConnections();
+  } catch (error) { status.textContent = error.message; }
+}
+
+async function runGitHubScan(button) {
+  button.disabled = true;
+  try {
+    const result = await api(`/integrations/github/${encodeURIComponent(button.dataset.connectionId)}/scan`, { method: 'POST', body: '{}' });
+    notifyUser(`Repository metadata collected · SHA-256 ${result.snapshot_sha256.slice(0, 12)}…`);
+  } catch (error) { notifyUser(error.message, 'error'); }
+  finally { await loadGitHubConnections().catch(() => {}); }
+}
+
+async function revokeGitHubConnection(button) {
+  try {
+    await api(`/integrations/github/${encodeURIComponent(button.dataset.connectionId)}/revoke`, { method: 'POST', body: '{}' });
+    await loadGitHubConnections();
+    notifyUser('GitHub connection revoked.');
+  } catch (error) { notifyUser(error.message, 'error'); }
+}
+
+async function reviewEvidence(button) {
+  const control = button.closest('[data-control-row]');
+  const reason = control?.querySelector(`[data-review-reason="${CSS.escape(button.dataset.evidenceId)}"]`)?.value.trim() || '';
+  if (reason.length < 5 || reason.length > 1500) {
+    notifyUser('Add a review reason between 5 and 1,500 characters.', 'error');
+    return;
+  }
+  const buttons = control.querySelectorAll('[data-action="review-evidence"]');
+  buttons.forEach(item => { item.disabled = true; });
+  try {
+    await api('/evidence/review', { method: 'POST', body: JSON.stringify({
+      evidence_id: button.dataset.evidenceId,
+      decision: button.dataset.decision,
+      sha256: button.dataset.sha256,
+      reason,
+    }) });
+    notifyUser(button.dataset.decision === 'APPROVED' ? 'Evidence approved and added to the review history.' : 'Changes requested. The decision is in the review history.');
+    await loadModels();
+  } catch (error) {
+    buttons.forEach(item => { item.disabled = false; });
+    notifyUser(error.message, 'error');
+  }
+}
+
+function renderAuditorSystems(systems = []) {
+  const list = document.getElementById('auditor-systems-list');
+  list.innerHTML = systems.length ? systems.map(system => `<article class="auditor-system-card"><div><span class="governance-eyebrow">ASSIGNED SYSTEM</span><h2>${escapeHtml(system.name)}</h2><p>${escapeHtml(system.purpose || 'No purpose is recorded.')}</p><small>${escapeHtml(system.provider)} · ${escapeHtml(system.version || 'Version not set')}</small></div><div><button type="button" data-action="open-auditor-system" data-system-id="${escapeHtml(system.id)}">Open review</button><button type="button" data-action="download-auditor-package" data-system-id="${escapeHtml(system.id)}">Download package</button></div></article>`).join('') : '<p class="workspace-admin-loading">No active audit assignments are available.</p>';
+}
+
+async function loadAuditorSystems() {
+  const result = await api('/auditor/systems');
+  renderAuditorSystems(result.systems);
+}
+
+async function openAuditorSystem(systemId) {
+  const result = await api(`/auditor/systems/${encodeURIComponent(systemId)}`);
+  const panel = document.getElementById('auditor-system-detail');
+  const evidence = result.evidence || [];
+  panel.innerHTML = `<div class="workspace-admin-card-head"><span>READ-ONLY EVIDENCE / ${escapeHtml(result.readiness?.framework_version || 'REVIEW')}</span><h2>${escapeHtml(result.system.name)}</h2></div><p class="workspace-admin-note">${escapeHtml(result.readiness?.measurement || 'Evidence is provided for a bounded review. It does not establish legal compliance.')}</p><div class="auditor-evidence-list">${evidence.length ? evidence.map(item => `<article><div><strong>${escapeHtml(item.file_name)}</strong><span>${escapeHtml(formatBytes(item.size_bytes))} · SHA-256 ${escapeHtml(item.sha256.slice(0, 18))}…</span></div><button type="button" data-action="download-evidence" data-evidence-id="${escapeHtml(item.id)}">Download</button></article>`).join('') : '<p class="workspace-admin-loading">No approved evidence is available for this system.</p>'}</div><div class="auditor-review-history">${(result.auditor_reviews || []).map(item => `<p><strong>${escapeHtml(readable(item.decision))}</strong> · ${escapeHtml(item.comment)} <small>${escapeHtml(localDate(item.created_at))}</small></p>`).join('')}</div><form id="auditor-review-form" class="workspace-admin-form"><input type="hidden" name="system_id" value="${escapeHtml(result.system.id)}"><label>Evidence item<select name="evidence_id"><option value="">General system note</option>${evidence.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.file_name)}</option>`).join('')}</select></label><label>Review outcome<select name="decision"><option value="COMMENT">Comment</option><option value="VERIFIED">Verified</option><option value="CHANGES_REQUESTED">Changes requested</option></select></label><label>Review note<textarea name="comment" minlength="5" maxlength="1500" required></textarea></label><button class="workspace-admin-primary" type="submit">Save review note</button><p id="auditor-review-status" role="status" aria-live="polite"></p></form>`;
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('auditor-review-form').addEventListener('submit', submitAuditorReview);
+}
+
+async function submitAuditorReview(event) {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  if (!payload.evidence_id) delete payload.evidence_id;
+  const status = document.getElementById('auditor-review-status');
+  try {
+    await api('/auditor/reviews', { method: 'POST', body: JSON.stringify(payload) });
+    status.textContent = 'Review note saved to the audit trail.';
+    await openAuditorSystem(payload.system_id);
+  } catch (error) { status.textContent = error.message; }
+}
+
+async function saveDownloadPackage(result) {
+  const bytes = Uint8Array.from(atob(result.content_base64), character => character.charCodeAt(0));
+  const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
+  if (digest !== result.sha256) throw new Error('Audit package integrity check failed. The file was not saved.');
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = result.file_name || 'complyguard-audit.zip';
+  anchor.click();
+  URL.revokeObjectURL(url);
+  notifyUser(`Audit package downloaded · SHA-256 ${digest.slice(0, 12)}…`);
+}
+
+async function downloadAuditPackage(systemId, auditor = false) {
+  try {
+    const result = auditor
+      ? await api(`/auditor/systems/${encodeURIComponent(systemId)}/package`)
+      : await api('/models/audit-package', { method: 'POST', body: JSON.stringify({ system_id: systemId }) });
+    await saveDownloadPackage(result);
+  } catch (error) { notifyUser(error.message, 'error'); }
 }
 
 function renderRegistrationPlans(data) {
@@ -312,6 +667,13 @@ async function submitLogin(event) {
   const payload = Object.fromEntries(new FormData(form).entries());
   try {
     const result = await api('/auth/login', { method: 'POST', body: JSON.stringify(payload) });
+    if (result.mfa_required) {
+      document.getElementById('mfa-code-field').hidden = false;
+      form.querySelector('button[type="submit"]').innerHTML = 'Verify and enter workspace <span aria-hidden="true">↗</span>';
+      form.querySelector('[name="mfa_code"]')?.focus();
+      setAuthMessage(result.message || 'Enter your authenticator code to continue.');
+      return;
+    }
     acceptSession(result);
   } catch (error) {
     setAuthMessage(error.message, 'error');
@@ -713,7 +1075,7 @@ async function loadRegulatoryCatalog() {
 }
 
 function switchView(viewId) {
-  const views = ['overview', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'inventory', 'checkout'];
+  const views = ['overview', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'inventory', 'checkout', 'team', 'integrations', 'auditor'];
   views.forEach(view => {
     document.getElementById(`view-${view}`)?.classList.add('hidden');
   });
@@ -729,6 +1091,10 @@ function switchView(viewId) {
   if (selectedView === 'inventory') loadModels().catch(error => notifyUser(`Could not load registry: ${error.message}`, 'error'));
   if (selectedView === 'reports') loadReports().catch(error => notifyUser(`Could not load reports: ${error.message}`, 'error'));
   if (selectedView === 'regulatory') loadRegulatoryCatalog().catch(error => notifyUser(`Could not load regulatory sources: ${error.message}`, 'error'));
+  if (selectedView === 'team') loadTeamWorkspace().catch(error => notifyUser(`Could not load team access: ${error.message}`, 'error'));
+  if (selectedView === 'integrations') loadGitHubConnections().catch(error => notifyUser(`Could not load evidence sources: ${error.message}`, 'error'));
+  if (selectedView === 'guardrails') loadGuardRuntime().catch(error => notifyUser(`Could not load runtime guard access: ${error.message}`, 'error'));
+  if (selectedView === 'auditor') loadAuditorSystems().catch(error => notifyUser(`Could not load assigned audits: ${error.message}`, 'error'));
 }
 
 function recalculateWizard() {
@@ -917,15 +1283,15 @@ async function runGuardrailScan() {
   badge.textContent = 'SCANNING';
   try {
     const result = await api('/guardrails/scan', { method: 'POST', body: JSON.stringify({ text: input }) });
-    const findings = (result.pii_findings || []).map(item => `<li class="text-zinc-300"><span class="font-semibold">${escapeHtml(readable(item.type))}</span><span class="ml-2 font-mono text-zinc-400">${escapeHtml(item.sample)}</span></li>`).join('');
+    const findings = (result.pii_findings || []).map(item => `<li><strong>${escapeHtml(readable(item.type))}</strong><code>${escapeHtml(item.sample)}</code></li>`).join('');
     const injections = (result.injection_indicators_found || []).length;
-    const tone = result.risk_level === 'CRITICAL' ? 'border-rose-900/60 bg-rose-950/40 text-rose-300' : result.risk_level === 'MEDIUM' ? 'border-amber-900/60 bg-amber-950/40 text-amber-300' : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300';
+    const tone = result.risk_level === 'CRITICAL' ? 'is-critical' : result.risk_level === 'MEDIUM' ? 'is-medium' : 'is-low';
     badge.textContent = result.risk_level || 'UNKNOWN';
-    badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border ${tone}`;
-    area.innerHTML = `<div class="rounded-lg border ${tone} p-3 font-semibold">${escapeHtml(readable(result.risk_level))} risk · ${Number(result.pii_detected_count) || 0} PII finding(s) · ${injections} injection indicator(s)</div>
-      <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="mb-2 font-semibold text-zinc-200">PII patterns detected</div>${findings ? `<ul class="space-y-1">${findings}</ul>` : '<p class="text-zinc-400">No supported PII patterns found.</p>'}</div>
-      <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="mb-2 font-semibold text-zinc-200">Prompt injection indicators</div><p class="text-zinc-300">${result.adversarial_injection_detected ? 'One or more configured indicators matched.' : 'No configured indicators matched.'}</p></div>
-      <div class="rounded-lg border border-zinc-800 bg-zinc-950 p-3"><div class="mb-2 font-semibold text-zinc-200">Sanitized preview</div><pre class="whitespace-pre-wrap break-words font-mono text-[11px] text-emerald-300">${escapeHtml(result.sanitized_preview)}</pre></div>`;
+    badge.className = `guard-risk-badge ${tone}`;
+    area.innerHTML = `<div class="guard-scan-summary ${tone}"><strong>${escapeHtml(readable(result.risk_level))} signal</strong><span>${Number(result.pii_detected_count) || 0} PII pattern(s) · ${injections} injection indicator(s)</span></div>
+      <section class="guard-result-block"><h3>PII patterns detected</h3>${findings ? `<ul>${findings}</ul>` : '<p>No supported PII pattern matched this text.</p>'}</section>
+      <section class="guard-result-block"><h3>Prompt-injection phrases</h3><p>${result.adversarial_injection_detected ? 'One or more configured phrases matched.' : 'No configured phrase matched.'}</p></section>
+      <section class="guard-result-block"><h3>Redacted preview</h3><pre>${escapeHtml(result.sanitized_preview)}</pre></section>`;
     setConnectionStatus(true);
   } catch (error) {
     badge.textContent = 'ERROR';
@@ -1053,15 +1419,25 @@ async function initializeWorkspace() {
     sessionValidated = true;
     currentUser = account.user;
     setWorkspaceIdentity(account.user);
+    if (currentUser.mfa_required && !currentUser.mfa_enabled) {
+      showMfaSetup();
+      return;
+    }
     document.body.classList.remove('auth-required', 'auth-pending');
     document.getElementById('auth-screen').hidden = true;
     const health = await api('/health');
     setConnectionStatus(health.status === 'HEALTHY');
+    if (currentUser.role === 'auditor_readonly') {
+      document.body.classList.add('auditor-mode');
+      switchView('auditor');
+      return;
+    }
+    document.body.classList.remove('auditor-mode');
     await Promise.all([loadModels(), loadAuditLogs(), loadReports()]);
     billingStatus = await api('/billing/status');
     const query = new URLSearchParams(location.search);
     const targetView = query.get('view');
-    if (['overview', 'inventory', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit'].includes(targetView)) switchView(targetView);
+    if (['overview', 'inventory', 'assessment', 'regulatory', 'guardrails', 'reports', 'audit', 'team', 'integrations'].includes(targetView)) switchView(targetView);
     checkoutReturnState = ['success', 'cancelled'].includes(query.get('checkout')) ? query.get('checkout') : '';
     if (query.has('checkout')) history.replaceState({}, '', location.pathname);
     await continueWithRequestedPlan();
@@ -1106,6 +1482,17 @@ function bindWorkspaceActions() {
     'assess-model': element => runAuditWizardFor(element.dataset.modelId),
     'select-evidence': element => element.closest('.governance-control-actions')?.querySelector('[data-evidence-input]')?.click(),
     'download-evidence': element => downloadEvidence(element.dataset.evidenceId),
+    'review-evidence': reviewEvidence,
+    'save-member-role': element => updateMemberAccess(element, true),
+    'toggle-member': element => updateMemberAccess(element, false),
+    'revoke-invite': revokeTeamInvite,
+    'scan-github': runGitHubScan,
+    'revoke-github': revokeGitHubConnection,
+    'revoke-guard-key': revokeGuardApiKey,
+    'copy-guard-key': copyGuardApiKey,
+    'open-auditor-system': element => openAuditorSystem(element.dataset.systemId),
+    'download-auditor-package': element => downloadAuditPackage(element.dataset.systemId, true),
+    'audit-package': element => downloadAuditPackage(element.dataset.systemId),
     'print-report': element => openPrintableReport(element.dataset.reportId),
   };
 
@@ -1124,6 +1511,26 @@ function bindWorkspaceActions() {
   });
 
   document.getElementById('model-form')?.addEventListener('submit', saveModel);
+  document.getElementById('team-invite-form')?.addEventListener('submit', submitTeamInvite);
+  document.getElementById('github-connect-form')?.addEventListener('submit', submitGitHubConnection);
+  document.getElementById('guard-key-form')?.addEventListener('submit', submitGuardApiKey);
+  document.getElementById('guard-system-select')?.addEventListener('change', () => {
+    document.getElementById('guard-key-reveal').hidden = true;
+    refreshGuardRuntime().catch(error => notifyUser(`Could not refresh runtime inspection history: ${error.message}`, 'error'));
+  });
+  document.getElementById('mfa-setup-start')?.addEventListener('click', startMfaSetup);
+  document.getElementById('mfa-confirm-form')?.addEventListener('submit', confirmMfaSetup);
+  document.getElementById('mfa-recovery-saved')?.addEventListener('change', event => {
+    document.getElementById('mfa-setup-complete').disabled = !event.target.checked;
+  });
+  document.getElementById('mfa-setup-complete')?.addEventListener('click', finishMfaSetup);
+  document.querySelector('#team-invite-form [name="role"]')?.addEventListener('change', event => {
+    const scope = document.getElementById('auditor-system-scope');
+    const isAuditor = event.target.value === 'auditor_readonly';
+    document.getElementById('auditor-scope-field').hidden = !isAuditor;
+    if (!isAuditor && scope) Array.from(scope.options).forEach(option => { option.selected = false; });
+    updateSystemSelect(scope, 'Select assigned systems');
+  });
 }
 
 window.addEventListener('DOMContentLoaded', () => {

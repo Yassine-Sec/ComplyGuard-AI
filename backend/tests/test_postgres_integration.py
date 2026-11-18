@@ -157,6 +157,52 @@ class PostgresRLSTests(unittest.TestCase):
     def test_runtime_role_does_not_bypass_rls_or_own_tables(self):
         self.store._verify_runtime_role()
 
+    def test_guard_api_key_hash_is_private_and_events_stay_system_scoped(self):
+        raw_key = "cg_live_" + uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        key_id = str(uuid.uuid4())
+        self.store.set_request_principal(self.user_a.id, "owner")
+        try:
+            created = self.store.create_guard_api_key(
+                key_id=key_id, tenant_id=self.tenant_a.id, system_id=self.model_a.id,
+                key_hash=hashlib.sha256(raw_key.encode()).hexdigest(), key_prefix=raw_key[:16],
+                created_by=self.user_a.id,
+            )
+            self.assertIsNotNone(created)
+            self.assertIsNone(self.store.guard_api_key_by_hash("0" * 64))
+            self.assertEqual(self.store.guard_api_key_by_hash(hashlib.sha256(raw_key.encode()).hexdigest())["tenant_id"], self.tenant_a.id)
+            with self.store._connect() as db:
+                with self.assertRaises(Exception):
+                    db.execute("SELECT key_hash FROM guard_api_keys WHERE id=?", (key_id,))
+        finally:
+            self.store.clear_request_principal()
+
+        self.store.set_request_principal("", "guard_api_key")
+        self.store.set_guard_key_context(key_id)
+        try:
+            self.store.save_guard_event(
+                event_id=str(uuid.uuid4()), tenant_id=self.tenant_a.id, system_id=self.model_a.id,
+                key_id=key_id, decision="BLOCK", risk_level="CRITICAL",
+                findings={"response_pii_types": ["EMAIL"]}, prompt_hmac_sha256="ab" * 32,
+                response_hmac_sha256="cd" * 32, latency_ms=3,
+            )
+            with self.assertRaises(PermissionError):
+                self.store.save_guard_event(
+                    event_id=str(uuid.uuid4()), tenant_id=self.tenant_b.id, system_id=self.model_a.id,
+                    key_id=key_id, decision="ALLOW", risk_level="LOW", findings={},
+                    prompt_hmac_sha256="ef" * 32, response_hmac_sha256="12" * 32, latency_ms=3,
+                )
+        finally:
+            self.store.clear_request_principal()
+
+        self.store.set_request_principal(self.user_a.id, "owner")
+        try:
+            self.assertEqual(len(self.store.guard_events_for_system(self.tenant_a.id, self.model_a.id)), 1)
+            self.assertEqual(self.store.guard_events_for_system(self.tenant_b.id, self.model_a.id), [])
+            self.assertTrue(self.store.revoke_guard_api_key(self.tenant_a.id, key_id))
+            self.assertIsNone(self.store.guard_api_key_by_hash(hashlib.sha256(raw_key.encode()).hexdigest()))
+        finally:
+            self.store.clear_request_principal()
+
     def test_pre_auth_lookup_and_one_use_token_use_narrow_database_functions(self):
         pair = self.store.user_by_email(self.user_a.email)
         self.assertIsNotNone(pair)

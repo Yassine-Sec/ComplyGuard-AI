@@ -22,6 +22,15 @@ TABLES = (
     ("evidence_artifacts", "id"),
     ("system_control_status", "tenant_id,system_id,control_id"),
     ("system_control_evidence", "tenant_id,system_id,control_id,evidence_id"),
+    ("organization_invites", "id"),
+    ("evidence_reviews", "id"),
+    ("auditor_scopes", "tenant_id,user_id,system_id"),
+    ("auditor_reviews", "id"),
+    ("github_connections", "id"),
+    ("collector_runs", "id"),
+    ("mfa_recovery_codes", "tenant_id,user_id,code_hash"),
+    ("guard_api_keys", "id"),
+    ("guard_events", "id"),
     ("assessments", "id"),
     ("reports", "id"),
     ("audit_logs", "sequence"),
@@ -37,11 +46,14 @@ DATA_TABLES = tuple(name for name, _ in TABLES if name not in {"schema_meta", *S
 
 
 def _canonical_row(row: dict[str, Any]) -> str:
-    normalized = {key: (int(value) if key == "is_verified" and value is not None else value) for key, value in row.items()}
+    normalized = {key: (int(value) if key in {"is_verified", "is_active", "mfa_enabled"} and value is not None else value) for key, value in row.items()}
     return json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
 
 
 def _rows_as_dicts(source: sqlite3.Connection, table: str):
+    exists = source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    if not exists:
+        return
     columns = {row["name"] for row in source.execute(f"PRAGMA table_info({table})")}
     if "tenant_id" not in columns and table in {"auth_tokens", "auth_sessions"}:
         rows = source.execute(
@@ -119,7 +131,7 @@ def migrate(source_path: str, target_url: str, *, evidence_source_root: str | No
                     placeholders = ",".join(["%s"] * len(target_columns))
                     columns_sql = ",".join('"' + column.replace('"', '""') + '"' for column in target_columns)
                     if table == "schema_meta":
-                        statement = f"INSERT INTO {table} ({columns_sql}) VALUES ({placeholders}) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
+                        statement = f"INSERT INTO {table} ({columns_sql}) VALUES ({placeholders}) ON CONFLICT (key) DO UPDATE SET value=CASE WHEN schema_meta.key='schema_version' THEN schema_meta.value ELSE EXCLUDED.value END"
                     else:
                         statement = f"INSERT INTO {table} ({columns_sql}) VALUES ({placeholders})"
                     if table == "evidence_artifacts" and sqlite_rows:
@@ -140,7 +152,7 @@ def migrate(source_path: str, target_url: str, *, evidence_source_root: str | No
                                 raise RuntimeError("Evidence object key changed during migration; review storage paths before retrying")
                     if sqlite_rows and table not in SEEDED_TABLES:
                         values = [tuple(
-                            bool(row[column]) if column == "is_verified" else row[column]
+                            bool(row[column]) if column in {"is_verified", "is_active", "mfa_enabled"} else row[column]
                             for column in target_columns
                         ) for row in sqlite_rows]
                         target.cursor().executemany(statement, values)

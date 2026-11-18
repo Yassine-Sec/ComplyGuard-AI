@@ -77,7 +77,7 @@
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
         }
     </style>
-    <link rel="stylesheet" href="workspace.css?v=20261115.11">
+    <link rel="stylesheet" href="workspace.css?v=20261118.1">
 </head>
 <body class="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-emerald-500/20 selection:text-emerald-400 auth-pending">
 
@@ -97,9 +97,31 @@
                 <form id="login-form" class="auth-form" autocomplete="on">
                     <label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
                     <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+                    <label id="mfa-code-field" hidden>Authenticator or recovery code<input name="mfa_code" type="text" inputmode="text" autocomplete="one-time-code" maxlength="20" spellcheck="false" /></label>
                     <button class="auth-submit" type="submit">Enter workspace <span aria-hidden="true">↗</span></button>
                     <button class="auth-text-button" type="button" data-auth-mode="forgot">Forgot your password?</button>
                 </form>
+                <section id="mfa-setup-panel" class="mfa-setup-panel" hidden aria-labelledby="mfa-setup-title">
+                    <span class="mfa-setup-kicker">ACCOUNT SECURITY / TOTP</span>
+                    <h2 id="mfa-setup-title">Protect this account</h2>
+                    <p>Owner and Compliance Officer accounts need a second sign-in factor before opening the workspace.</p>
+                    <button id="mfa-setup-start" class="mfa-action" type="button">Set up an authenticator</button>
+                    <div id="mfa-setup-secret-wrap" hidden>
+                        <label class="mfa-secret-label">Add this key in your authenticator app<code id="mfa-setup-secret"></code></label>
+                        <p>Enter the current six-digit code from your app to confirm setup.</p>
+                        <form id="mfa-confirm-form" class="auth-form">
+                            <label>Six-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6" /></label>
+                            <button class="mfa-action" type="submit">Confirm authenticator</button>
+                        </form>
+                    </div>
+                    <div id="mfa-recovery-wrap" hidden>
+                        <p class="mfa-recovery-warning">Save these recovery codes now. Each code works once and cannot be shown again.</p>
+                        <code id="mfa-recovery-codes" class="mfa-recovery-codes"></code>
+                        <label class="mfa-recovery-confirm"><input id="mfa-recovery-saved" type="checkbox" /> I saved the recovery codes somewhere private.</label>
+                        <button id="mfa-setup-complete" class="mfa-action" type="button" disabled>Continue to workspace</button>
+                    </div>
+                    <p id="mfa-setup-error" class="auth-message" role="status" aria-live="polite"></p>
+                </section>
                 <form id="register-form" class="auth-form" autocomplete="on" hidden>
                     <label>Your name<input name="full_name" autocomplete="name" required maxlength="120" /></label>
                     <label>Workspace name<input name="company_name" autocomplete="organization" required maxlength="120" /></label>
@@ -162,6 +184,9 @@
                     <button data-action="switch-view" data-view-nav="guardrails" data-view="guardrails">Scanner</button>
                     <button data-action="switch-view" data-view-nav="reports" data-view="reports">Reports</button>
                     <button data-action="switch-view" data-view-nav="audit" data-view="audit">Audit trail</button>
+                    <button data-action="switch-view" data-view-nav="team" data-view="team">Team</button>
+                    <button data-action="switch-view" data-view-nav="integrations" data-view="integrations">Evidence sources</button>
+                    <button data-action="switch-view" data-view-nav="auditor" data-view="auditor">Auditor review</button>
                 </nav>
                 <details class="workspace-mobile-navigation" id="workspace-mobile-navigation">
                     <summary aria-label="Open workspace navigation">
@@ -177,6 +202,9 @@
                         <button data-action="switch-view" data-view-nav="guardrails" data-view="guardrails">Safety scanner</button>
                         <button data-action="switch-view" data-view-nav="reports" data-view="reports">Reports</button>
                         <button data-action="switch-view" data-view-nav="audit" data-view="audit">Audit trail</button>
+                        <button data-action="switch-view" data-view-nav="team" data-view="team">Team</button>
+                        <button data-action="switch-view" data-view-nav="integrations" data-view="integrations">Evidence sources</button>
+                        <button data-action="switch-view" data-view-nav="auditor" data-view="auditor">Auditor review</button>
                     </nav>
                 </details>
             </div>
@@ -242,6 +270,53 @@
                     </div>
                 </section>
             </div>
+        </section>
+
+        <section id="view-team" class="hidden workspace-admin-view" aria-labelledby="team-title">
+            <header class="workspace-admin-heading"><span class="overview-kicker"><span></span> ACCESS / PEOPLE</span><h1 id="team-title">A considered place for every role.</h1><p>Invite colleagues into this workspace and keep access tied to the work they need to do.</p></header>
+            <div class="workspace-admin-grid">
+                <section class="workspace-admin-card" aria-labelledby="invite-title">
+                    <div class="workspace-admin-card-head"><span>NEW ACCESS</span><h2 id="invite-title">Invite a teammate</h2></div>
+                    <form id="team-invite-form" class="workspace-admin-form">
+                        <label>Work email<input name="email" type="email" autocomplete="email" maxlength="254" required /></label>
+                        <label>Workspace role<select name="role" required><option value="developer">Contributor</option><option value="compliance_officer">Compliance Officer</option><option value="admin">Administrator</option><option value="auditor_readonly">External Auditor</option></select></label>
+                        <label id="auditor-scope-field" hidden>Assigned systems<select id="auditor-system-scope" name="system_ids" multiple size="4"></select></label>
+                        <label>Invitation expires<select name="expires_in_days"><option value="7">In 7 days</option><option value="14" selected>In 14 days</option><option value="30">In 30 days</option><option value="90">In 90 days</option></select></label>
+                        <button class="workspace-admin-primary" type="submit">Create invitation <span aria-hidden="true">↗</span></button>
+                        <p id="team-invite-status" role="status" aria-live="polite"></p>
+                    </form>
+                </section>
+                <section class="workspace-admin-card" aria-labelledby="team-roster-title">
+                    <div class="workspace-admin-card-head"><span>WORKSPACE ACCESS</span><h2 id="team-roster-title">People and invitations</h2></div>
+                    <div id="team-members-list" class="workspace-admin-list"><p class="workspace-admin-loading">Loading workspace members…</p></div>
+                    <h3 class="workspace-admin-subhead">Pending invitations</h3>
+                    <div id="team-invites-list" class="workspace-admin-list"></div>
+                </section>
+            </div>
+        </section>
+
+        <section id="view-integrations" class="hidden workspace-admin-view" aria-labelledby="integrations-title">
+            <header class="workspace-admin-heading"><span class="overview-kicker"><span></span> EVIDENCE / SOURCES</span><h1 id="integrations-title">Keep technical evidence close to its system.</h1><p>Connect a GitHub App installation to collect repository metadata and record its review history.</p></header>
+            <div class="workspace-admin-grid">
+                <section class="workspace-admin-card" aria-labelledby="github-connect-title">
+                    <div class="workspace-admin-card-head"><span>GITHUB APP / READ ONLY</span><h2 id="github-connect-title">Connect a repository</h2></div>
+                    <p class="workspace-admin-note">The GitHub App credentials are configured by the deployment administrator. The collector reads repository paths and branch settings; it does not read source file contents.</p>
+                    <form id="github-connect-form" class="workspace-admin-form">
+                        <label>AI system<select id="github-system-select" name="system_id" required></select></label>
+                        <div class="workspace-admin-form-pair"><label>Repository owner<input name="repo_owner" maxlength="100" required /></label><label>Repository name<input name="repo_name" maxlength="100" required /></label></div>
+                        <label>GitHub App installation ID<input name="installation_id" inputmode="numeric" pattern="[0-9]{1,18}" maxlength="19" required /></label>
+                        <button class="workspace-admin-primary" type="submit">Collect first snapshot <span aria-hidden="true">↗</span></button>
+                        <p id="github-connect-status" role="status" aria-live="polite"></p>
+                    </form>
+                </section>
+                <section class="workspace-admin-card" aria-labelledby="github-history-title"><div class="workspace-admin-card-head"><span>COLLECTOR HISTORY</span><h2 id="github-history-title">Connected sources</h2></div><div id="github-connections-list" class="workspace-admin-list"><p class="workspace-admin-loading">Loading sources…</p></div></section>
+            </div>
+        </section>
+
+        <section id="view-auditor" class="hidden workspace-admin-view auditor-portal" aria-labelledby="auditor-title">
+            <header class="workspace-admin-heading"><span class="overview-kicker"><span></span> EXTERNAL REVIEW / READ ONLY</span><h1 id="auditor-title">Review the assigned systems.</h1><p>Only approved, malware-scanned evidence is available in this audit scope. Your notes are retained in the review trail.</p></header>
+            <div id="auditor-systems-list" class="auditor-system-list"><p class="workspace-admin-loading">Loading assigned systems…</p></div>
+            <section id="auditor-system-detail" class="workspace-admin-card auditor-detail" hidden></section>
         </section>
 
         <!-- ========================================================================= -->
@@ -637,39 +712,46 @@
         <!-- ========================================================================= -->
         <!-- VIEW 3: PII & SAFETY GUARDRAILS SCANNER -->
         <!-- ========================================================================= -->
-        <div id="view-guardrails" class="hidden space-y-6">
-            <div class="border-b border-zinc-800 pb-4">
-                <h2 class="workspace-view-title text-xl font-bold text-white">Text safety scan</h2>
-                <p class="text-xs text-zinc-400">Check text against configured PII patterns and prompt-injection phrases. Findings are heuristic, not a full data-protection review.</p>
+        <div id="view-guardrails" class="hidden workspace-admin-view guardrails-view">
+            <header class="workspace-admin-heading"><span class="overview-kicker"><span></span> TEXT SAFETY / HEURISTIC REVIEW</span><h1>A final check before text moves.</h1><p>Inspect a sample against configured privacy and prompt-injection patterns. Findings can guide a review; they are not a full data-protection assessment.</p></header>
+
+            <div class="guard-scan-grid">
+                <section class="workspace-admin-card guard-scan-card" aria-labelledby="guard-sample-title">
+                    <div class="workspace-admin-card-head"><span>MANUAL CHECK / CONTENT STAYS IN THIS REQUEST</span><h2 id="guard-sample-title">Inspect a sample</h2></div>
+                    <div class="guard-scan-label-row"><label for="scanner-input">Prompt or response text</label><button type="button" data-action="insert-sample">Insert sample</button></div>
+                    <textarea id="scanner-input" class="guard-scan-textarea" rows="8" maxlength="50000" placeholder="Paste a synthetic sample or text you are authorized to review."></textarea>
+                    <button id="scanner-run-button" class="workspace-admin-primary" type="button">Run pattern check <span aria-hidden="true">↗</span></button>
+                </section>
+
+                <section class="workspace-admin-card guard-scan-card" aria-labelledby="scanner-analysis-title">
+                    <div class="workspace-admin-card-head"><span>RESULT / CONFIGURED PATTERNS</span><h2 id="scanner-analysis-title">Review the signal</h2></div>
+                    <span id="scan-risk-badge" class="guard-risk-badge">READY</span>
+                    <div id="scanner-results-area" class="guard-scan-results" aria-live="polite"><p>Run a scan to see matched patterns and a redacted preview.</p></div>
+                </section>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <!-- Input Box -->
-                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-3">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-semibold text-zinc-200">Test Input Payload (Prompt / Training Data)</label>
-                        <button data-action="insert-sample" class="interactive-btn text-[11px] text-emerald-400 hover:underline">Insert Sample Test</button>
+            <section id="guard-runtime-management" class="workspace-admin-grid guard-runtime-grid" aria-label="Runtime guard configuration">
+                <article id="guard-key-management" class="workspace-admin-card" aria-labelledby="guard-key-title">
+                    <div class="workspace-admin-card-head"><span>SYSTEM ACCESS / PRIVATE KEY</span><h2 id="guard-key-title">Connect a runtime system</h2></div>
+                    <p class="workspace-admin-note">Issue a key scoped to one registered AI system. The raw key is shown once; ComplyGuard keeps only its hash and a short display prefix.</p>
+                    <form id="guard-key-form" class="workspace-admin-form">
+                        <label>AI system<select id="guard-system-select" name="system_id" required></select></label>
+                        <button id="guard-key-create" class="workspace-admin-primary" type="submit">Create system key <span aria-hidden="true">↗</span></button>
+                        <p id="guard-key-status" role="status" aria-live="polite"></p>
+                    </form>
+                    <div id="guard-key-reveal" class="guard-key-reveal" hidden>
+                        <div><strong>Copy this key now</strong><p>It will not appear here again.</p></div>
+                        <code id="guard-key-value"></code>
+                        <button id="guard-key-copy" type="button" data-action="copy-guard-key">Copy key</button>
                     </div>
-                    <textarea id="scanner-input" rows="8" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-xs font-mono text-zinc-200 focus:outline-none focus:border-emerald-500" placeholder="Paste system prompt, synthetic training sample, or customer input here..."></textarea>
-                    <button id="scanner-run-button" class="interactive-btn w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-md">
-                        Scan for PII & Adversarial Injections
-                    </button>
-                </div>
-
-                <!-- Output Box -->
-                <div class="p-5 rounded-xl bg-zinc-900/90 border border-zinc-800 space-y-4">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-semibold text-zinc-200">Scanner Telemetry Analysis</span>
-                        <span id="scan-risk-badge" class="px-2 py-0.5 rounded text-[11px] font-bold bg-zinc-800 text-zinc-400">READY</span>
-                    </div>
-
-                    <div id="scanner-results-area" class="space-y-3 text-xs">
-                        <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 font-mono text-[11px]">
-                            Awaiting scan request. Click "Insert Sample Test" and "Scan" to evaluate.
-                        </div>
-                    </div>
-                </div>
-            </div>
+                    <div id="guard-key-list" class="workspace-admin-list"><p class="workspace-admin-loading">Loading system keys…</p></div>
+                </article>
+                <article class="workspace-admin-card" aria-labelledby="guard-event-title">
+                    <div class="workspace-admin-card-head"><span>RUNTIME TELEMETRY / METADATA ONLY</span><h2 id="guard-event-title">Inspection history</h2></div>
+                    <p class="workspace-admin-note">The scanner records result categories, timing and keyed HMAC-SHA-256 fingerprints. It does not retain prompt or response text. Your application must enforce a BLOCK result.</p>
+                    <div id="guard-event-list" class="workspace-admin-list" aria-live="polite"><p class="workspace-admin-loading">Choose a system to load recent events.</p></div>
+                </article>
+            </section>
         </div>
 
         <div id="view-reports" class="hidden space-y-6">
@@ -837,7 +919,7 @@
 
     <div id="app-toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] hidden max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs text-zinc-100 shadow-xl"></div>
 
-    <script src="app.js?v=20261115.19" defer></script>
+    <script src="app.js?v=20261118.1" defer></script>
 
 </body>
 </html>

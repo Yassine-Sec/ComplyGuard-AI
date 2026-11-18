@@ -13,6 +13,10 @@ if os.environ.get("ENVIRONMENT", "development").lower() in {"production", "prod"
         raise RuntimeError("Configure COMPLYGUARD_SECRET_KEY as a unique random value of at least 64 characters.")
     if not public_url.startswith("https://"):
         raise RuntimeError("Configure COMPLYGUARD_PUBLIC_URL with the public HTTPS origin.")
+    for key_name in ("COMPLYGUARD_MFA_ENCRYPTION_KEY", "COMPLYGUARD_MFA_RECOVERY_KEY", "COMPLYGUARD_GUARD_FINGERPRINT_KEY"):
+        value = os.environ.get(key_name, "")
+        if len(value.encode("utf-8")) < 32 or value.lower().startswith(("replace-", "change-me", "your-")):
+            raise RuntimeError(f"Configure {key_name} as an independent random secret of at least 32 characters.")
 
 try:
     from fastapi import FastAPI, Request
