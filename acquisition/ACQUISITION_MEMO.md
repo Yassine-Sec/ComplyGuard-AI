@@ -1,7 +1,7 @@
 # ComplyGuard AI — Acquisition Diligence Draft
 
 **Target marketplace:** Acquire.com
-**Asset stage:** Pre-revenue governance MVP with a current feature branch awaiting PostgreSQL CI acceptance
+**Asset stage:** Pre-revenue governance MVP; current feature branch passed PostgreSQL 16 and Docker Compose CI, with live-provider and independent-review gates open
 **Owner's target ask:** USD 50,000–75,000; this is a seller-set target, not a supported or independently validated valuation
 **Transfer scope:** Source files, current marketing/workspace prototype, deployment configuration, documentation, and archived mockups, subject to chain-of-title and dependency review
 
@@ -13,7 +13,7 @@ ComplyGuard AI is a governance workflow prototype with:
 
 - a public marketing page, privacy and terms drafts, and a private authenticated workspace;
 - password-backed accounts, session revocation, optional email verification/reset, privileged TOTP MFA with one-use recovery codes, tenant-scoped API authorization, and a 14-day trial;
-- organization invitations, explicit workspace roles, member deactivation, scoped external auditors, evidence approval with separation of duties, append-only review notes, and verified audit-package export (current branch; PostgreSQL acceptance pending);
+- organization invitations, explicit workspace roles, member deactivation, scoped external auditors, evidence approval with separation of duties, append-only review notes, and verified audit-package export (current branch; automated PostgreSQL acceptance passed);
 - SQLite local-development persistence and a newly implemented, optional PostgreSQL adapter with forced RLS, checksummed migrations, and a SQLite-to-PostgreSQL copier;
 - configured AI inventory, deterministic screening questionnaire, pattern-based PII/prompt-injection scanner, report, and hash-linked audit workflows;
 - a per-system `cg_live_…` guard key and bounded deterministic inspection endpoint that stores only categorical telemetry and input fingerprints; the endpoint returns an action that the caller must enforce and is not a model-traffic proxy;
@@ -21,6 +21,7 @@ ComplyGuard AI is a governance workflow prototype with:
 - a Stripe Checkout, signed subscription-webhook, and billing-portal integration that is present in code but requires the buyer/operator's keys, Stripe product prices, HTTPS domain, webhook setup, and end-to-end payment testing;
 - Docker/Nginx/PostgreSQL deployment files and a backup sidecar that supports age encryption, S3-compatible upload, and remote digest verification; GitHub Actions built the images, rehearsed a synthetic SQLite migration and discard/re-copy rollback, exercised the PostgreSQL/API/Nginx customer path, restored an encrypted backup, and checked continuous backup health, but no public production deployment exists;
 - archived disconnected interface mockups under acquisition/legacy-mocks for inspection. They are not the current product or part of the Docker image.
+- a preliminary component and external-asset inventory in [`../docs/SOFTWARE_BILL_OF_MATERIALS.md`](../docs/SOFTWARE_BILL_OF_MATERIALS.md); it still needs a release-image SBOM, dependency/image pinning, license-notice verification, and chain-of-title review.
 
 Cross-framework mappings are illustrative references derived from questionnaire answers. The application is not a compliance certificate, legal service, independent ISO/IEC 42001 or NIST audit, or guarantee of regulatory status.
 
@@ -32,14 +33,15 @@ An ask above USD 30,000 can be used as a negotiation target, but cannot be suppo
 
 ## 3. Verification performed in this workspace
 
-- On the current branch, nine dedicated local tests cover TOTP and recovery replay, session rotation, team deactivation, evidence approval, auditor scoping/package integrity, GitHub snapshot gating, and per-system guard-key inspection/revocation. The complete local suite and native PostgreSQL branch CI remain the next gates; this Windows environment has no Docker/PostgreSQL service.
+- On the current branch, nine dedicated local tests cover TOTP and recovery replay, session rotation, team deactivation, evidence approval, auditor scoping/package integrity, GitHub snapshot gating, and per-system guard-key inspection/revocation. The complete local suite passed 87 tests; nine PostgreSQL/admin cases skipped locally because this Windows environment has no database service.
+- Current branch [PR CI run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679) passed PostgreSQL 16 migrations and RLS, the Compose and Nginx customer journey, plus encrypted backup/restore checks. It used synthetic data and Moto S3; it is not production deployment or independent assurance.
 - GitHub Actions run [43625750932](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/43625750932), at commit `1cbdc50`, passed all 48 discovered tests with no skips against PostgreSQL 16. This included transaction-local tenant context, forced connection reuse, concurrent tenant reads through a four-connection pool, cross-tenant access denial, backup-role read-only behavior across tenants, and isolated SQLite-to-PostgreSQL migration verification. CI migrated a synthetic two-tenant SQLite fixture to a disposable database, discarded it while confirming that the source file was unchanged, then migrated the source into the Compose database. The authenticated customer/report/audit flow, tenant isolation, and API restart persistence passed.
 - Earlier temporary PGlite testing passed the sequential RLS/adapter tests and the backup-role read-only test, plus a 12-table synthetic SQLite-to-PostgreSQL row-count/SHA-256 copy and restore-finalization SQL smoke. PGlite is PostgreSQL-compatible WASM, not a native PostgreSQL service; native PostgreSQL coverage is now provided by the linked CI run.
 - A separate earlier SQLite/Nginx test run exercised 23 browser/API smoke checks and 80 route/view layout checks at 320–1440 pixels, plus four local SQLite backup integrity checks. That evidence applies to the earlier SQLite container configuration only; it does not validate the current PostgreSQL Compose path.
-- CI ran the backup image as a one-shot worker against a temporary Moto S3 endpoint: age-encrypted upload, remote download and SHA-256 check, restore to a clean PostgreSQL 16 database, post-restore unscoped-RLS denial, row fingerprint comparison across all 12 tables, and authenticated post-restore reads all passed. It then started the continuous sidecar, verified another remote-digest backup, and observed healthy status. The S3 endpoint is an emulator, not a real AWS or customer-selected S3-compatible service; no provider credentials, production bucket, lifecycle rule, or measured RPO/RTO were tested.
+- CI ran the backup image as a one-shot worker against a temporary Moto S3 endpoint: age-encrypted upload, remote download and SHA-256 check, restore to a clean PostgreSQL 16 database, post-restore unscoped-RLS denial, and row fingerprint comparison for the 17 tables in the Compose restore smoke all passed. The new team/MFA/guard tables have migration/RLS/API coverage but are empty in that backup fixture. CI then started the continuous sidecar, verified another remote-digest backup, and observed healthy status. The S3 endpoint is an emulator, not a real AWS or customer-selected S3-compatible service; no provider credentials, production bucket, lifecycle rule, or measured RPO/RTO were tested.
 - CI used synthetic SQLite data, not a production-shaped customer copy, and did not rehearse a live cutover/rollback, provider-specific bucket IAM/SSE settings, or external deployment monitoring. Docker and native PostgreSQL are unavailable in this Windows workspace, so runtime checks ran on GitHub-hosted Ubuntu. Independent security/legal review, real customer evidence, live email/payment, and revenue evidence remain outstanding.
 
-These earlier checks demonstrate selected workflows from earlier commits only; they do not validate the current feature migrations. None is an external assurance report or a production load/accessibility/penetration test. See [`../docs/SPRINT_2_4_ACCEPTANCE.md`](../docs/SPRINT_2_4_ACCEPTANCE.md) for the current implementation boundary and pending acceptance gates.
+The current CI run validates the current feature migrations and Compose acceptance flow. It remains an automated test environment, not an external assurance report or a production load/accessibility/penetration test. See [`../docs/SPRINT_2_4_ACCEPTANCE.md`](../docs/SPRINT_2_4_ACCEPTANCE.md) for implementation boundaries and the remaining live-service gates.
 
 ## 4. Remaining work before customer launch
 

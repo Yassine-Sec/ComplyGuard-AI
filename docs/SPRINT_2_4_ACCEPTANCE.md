@@ -1,6 +1,6 @@
 # Sprint 2–4 implementation and acceptance record
 
-**Release boundary:** feature work in progress on `codex/sprints-2-4-governance`. PostgreSQL/Docker CI for the new migrations and API paths has not yet run for this branch. Local SQLite tests are not production acceptance.
+**Release boundary:** the feature branch `codex/sprints-2-4-governance` passed PostgreSQL 16, RLS, Docker Compose, Nginx, customer-flow, and backup/restore CI on 18 Nov 2026 ([push run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44322879738), [PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679)). This verifies the automated CI fixture, not a live production deployment or independent security/legal review.
 
 ## Sprint 2 — Organization access and review controls
 
@@ -14,7 +14,7 @@
 
 - A read-only auditor receives a one-time invitation scoped to named AI systems with an expiry. The API hides unassigned systems and only exposes evidence marked approved and malware-scanned clean.
 - Auditors can leave append-only comments or verification/change-request decisions. Reviewer identity and time are stored. ZIP/PDF exports include the system snapshot, approved files, hashes, report/source versions, review history, and linked audit events. Export verifies file size and SHA-256 before packaging.
-- The package is an evidence export, not an external audit opinion or certification. CI/local acceptance for the branch is pending.
+- The package is an evidence export, not an external audit opinion or certification. Its auditor scope, review history, ZIP/PDF response integrity, tenant isolation, and database policies passed this branch's automated tests.
 
 ## Sprint 4 — GitHub evidence collection
 
@@ -30,14 +30,17 @@
 - The existing pattern scanner is not an LLM judge. A source-grounded EU AI Act/ISO 42001 RAG analyzer is **not implemented**. The regulatory catalog remains partial and explicitly not reviewed by counsel.
 - Usage is not metered into monthly plan entitlements yet. Do not advertise a 50,000-request allowance or sell this endpoint as a managed proxy service.
 
-## Verification gates for this branch
+## Verification evidence
 
-Local evidence recorded before CI: the dedicated MFA/team/auditor/GitHub/guard API suite passed 9 tests; `node --check frontend/app.js` and Python compilation passed. The local environment has no native PostgreSQL/Docker, so PostgreSQL migrations, RLS, restore-finalization, container build, and Nginx acceptance remain unverified until the GitHub Actions run for this branch completes. Do not use an earlier CI run as evidence for migrations `0005`–`0007`.
+- Local `scripts/verify.py`: 87 tests passed; nine PostgreSQL/admin-database tests skipped because this Windows host has no PostgreSQL service. Python compilation and JavaScript syntax checks passed.
+- The push and PR CI runs linked above both passed on PostgreSQL 16 and Docker Compose. They applied checksummed migrations `0001`–`0007`, ran native RLS/tenant-context and migration tests, and exercised the Compose customer flow and encrypted backup/restore against Moto.
+- Restore smoke compared row fingerprints for the 17 tables in its explicit Compose fixture. The new team, MFA, GitHub, and guard tables passed migrations/RLS/API tests, but those tables contain no seeded rows in that restore fixture; production recovery for populated records in those new tables still needs a dedicated rehearsal.
+- CI does not exercise a customer-selected cloud bucket, real GitHub App credentials, SMTP, real Stripe checkout, public HTTPS staging, or production-scale/load behavior. The live-provider and legal/security review gates below remain open.
 
 Required before calling the release production-ready:
 
-1. PostgreSQL 16 CI passes all migrations, key-scoped insert/select/revoke behavior, row-level isolation, SQLite migration fingerprint checks, restore grant checks, and API integration.
-2. Compose builds and smoke tests pass; execute the authenticated UI flow at phone, tablet, and desktop sizes with keyboard and reduced-motion checks.
+1. Keep CI green for every future change and repeat a pre-release PostgreSQL/RLS migration and restore review.
+2. Perform a staging accessibility and interaction review at phone, tablet, and desktop sizes, including keyboard and reduced-motion behavior.
 3. Configure and test real S3/R2, GitHub App, SMTP, Stripe, HTTPS, monitoring and secret storage in isolated staging.
 4. Add a supervised background scan worker or keep the collector explicitly manual; add monthly guard usage metering before describing quotas in plan copy.
 5. Complete independent security and legal review, chain-of-title and SBOM review, retention/deletion policy, customer pilot evidence, and attributable revenue records.

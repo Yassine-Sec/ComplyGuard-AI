@@ -38,11 +38,11 @@ jobs:
         with:
           node-version: "22"
       - name: Install optional PostgreSQL driver
-        run: python -m pip install -r backend/requirements.txt
+        run: python -m pip install --require-hashes -r backend/requirements.lock
       - name: Audit resolved Python dependencies
         run: |
           python -m pip install pip-audit==2.10.1
-          python -m pip_audit -r backend/requirements.txt
+          python -m pip_audit -r backend/requirements.lock
       - name: Block high-severity Python security findings
         run: |
           python -m pip install bandit==1.9.4

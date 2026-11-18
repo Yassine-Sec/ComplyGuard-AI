@@ -67,7 +67,7 @@ Evidence objects use opaque tenant-scoped keys, never public ACLs, and include s
 
 ## Team, review and runtime guard routes (current feature branch)
 
-The following paths are implemented in `codex/sprints-2-4-governance`; native PostgreSQL CI for migrations `0005`–`0007` is pending. Treat this as a source contract, not a production-accepted API.
+The following paths are implemented in `codex/sprints-2-4-governance`; migrations `0005`–`0007` and the associated RLS/API paths passed PostgreSQL 16 and Compose CI ([PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679)). Treat this as a tested MVP API, not an independently security-reviewed production service.
 
 | Method and path | Auth | Purpose |
 |---|---|---|
@@ -86,7 +86,7 @@ The following paths are implemented in `codex/sprints-2-4-governance`; native Po
 
 The guard endpoint uses configured deterministic patterns, not an LLM or complete PII classifier. It stores decision categories, scan time and keyed HMAC-SHA-256 fingerprints, not text or matched samples. Production requires a separate `COMPLYGUARD_GUARD_FINGERPRINT_KEY`; back it up separately and rotate it with a documented plan. A `BLOCK` is advisory until the calling application enforces it. No 150ms SLA or monthly request quota is claimed. The raw API key is never returned by list routes or included in the audit package.
 
-The SQLite backup utility is `backend/backup_db.py`. The PostgreSQL backup image has been built and its one-shot worker has passed a GitHub Actions run: it created an age-encrypted dump, uploaded it to a temporary Moto S3 endpoint, verified the remote SHA-256, restored into a clean PostgreSQL database, compared all 12 application-table fingerprints, and passed post-restore tenant/RLS/API checks. CI also started the continuous sidecar, verified a new successful remote-digest backup, and observed a healthy status. That test endpoint is an emulator, not the deployment's real object store. Production backup acceptance still requires the selected provider's bucket/workload identity, server-side encryption and lifecycle policy, external monitoring, and a recovery rehearsal with measured RPO/RTO.
+The SQLite backup utility is `backend/backup_db.py`. The PostgreSQL backup image has been built and its one-shot worker passed current-branch GitHub Actions runs: it created an age-encrypted dump, uploaded it to a temporary Moto S3 endpoint, verified the remote SHA-256, restored into a clean PostgreSQL database, compared row fingerprints for the 17 tables listed in the Compose restore smoke, and passed post-restore tenant/RLS/API checks. New team/MFA/guard tables are covered by migration/RLS/API checks but have no populated test rows in that restore fixture. CI also started the continuous sidecar, verified a new successful remote-digest backup, and observed a healthy status. That test endpoint is an emulator, not the deployment's real object store. Production backup acceptance still requires the selected provider's bucket/workload identity, server-side encryption and lifecycle policy, external monitoring, and a recovery rehearsal with measured RPO/RTO.
 
 The default API deployment is same-origin behind Nginx, whose HTTP listener needs an external TLS-terminating proxy. Direct local development origins are explicitly allowlisted. Production startup requires a unique random secret of at least 64 characters and a public HTTPS URL. Production registration with email verification requires working SMTP.
 
