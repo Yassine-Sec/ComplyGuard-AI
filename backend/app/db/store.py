@@ -1181,9 +1181,10 @@ class SQLiteStore:
                          prompt_hmac_sha256: str, response_hmac_sha256: str, latency_ms: int) -> Dict[str, Any]:
         created_at = datetime.now(timezone.utc).isoformat()
         with self._connect() as db:
+            # Keep the runtime API role read-only on key records. The INSERT's
+            # RLS policy independently rechecks that this exact scoped key is
+            # still active before accepting the event.
             active_key_query = "SELECT id FROM guard_api_keys WHERE tenant_id=? AND system_id=? AND id=? AND revoked_at IS NULL"
-            if self.storage_backend == "postgresql":
-                active_key_query += " FOR SHARE"
             active_key = db.execute(active_key_query, (tenant_id, system_id, key_id)).fetchone()
             if not active_key:
                 raise PermissionError("The guard API key is no longer active for this system")
