@@ -76,7 +76,13 @@ class PostgresRLSTests(unittest.TestCase):
         self.store.create_workspace(self.tenant_a, self.user_a)
         self.store.create_workspace(self.tenant_b, user_b)
         self.model_a = AIModelRecord(tenant_id=self.tenant_a.id, name="Private model A")
+        # Migration 0005 enforces member role permissions inside RLS. Exercise
+        # application writes as the same owner principal the API establishes.
+        self.store.set_request_principal(self.user_a.id, UserRole.OWNER.value)
         self.store.save_model(self.model_a)
+
+    def tearDown(self):
+        self.store.clear_request_principal()
 
     def test_tenant_context_is_required_and_cannot_leak_through_pool(self):
         store = self.store
