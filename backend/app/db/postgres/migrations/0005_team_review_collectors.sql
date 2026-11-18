@@ -221,7 +221,7 @@ GRANT SELECT, INSERT ON organization_invites, auditor_scopes, github_connections
 GRANT UPDATE (accepted_at,revoked_at) ON organization_invites TO complyguard_app;
 GRANT UPDATE (revoked_at,next_scan_at) ON github_connections TO complyguard_app;
 GRANT SELECT, INSERT, UPDATE ON evidence_artifacts TO complyguard_workflows;
-CREATE POLICY cg_workflow_evidence_update ON evidence_artifacts TO complyguard_workflows FOR UPDATE
+CREATE POLICY cg_workflow_evidence_update ON evidence_artifacts FOR UPDATE TO complyguard_workflows
     USING (tenant_id=complyguard_current_tenant() AND current_setting('app.current_user_role',true)='compliance_officer')
     WITH CHECK (tenant_id=complyguard_current_tenant() AND current_setting('app.current_user_role',true)='compliance_officer');
 GRANT SELECT ON evidence_artifacts TO complyguard_workflows;

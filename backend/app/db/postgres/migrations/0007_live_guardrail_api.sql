@@ -40,10 +40,10 @@ CREATE POLICY cg_guard_key_select ON guard_api_keys FOR SELECT
         current_setting('app.current_user_role',true) IN ('owner','admin')
         OR (current_setting('app.current_user_role',true)='guard_api_key'
             AND id=NULLIF(current_setting('app.current_guard_key_id',true),''))));
-CREATE POLICY cg_guard_key_workflow ON guard_api_keys TO complyguard_workflows FOR ALL
+CREATE POLICY cg_guard_key_workflow ON guard_api_keys FOR ALL TO complyguard_workflows
     USING (tenant_id=complyguard_current_tenant() AND current_setting('app.current_user_role',true) IN ('owner','admin'))
     WITH CHECK (tenant_id=complyguard_current_tenant() AND current_setting('app.current_user_role',true) IN ('owner','admin'));
-CREATE POLICY cg_guard_key_auth ON guard_api_keys TO complyguard_auth FOR SELECT USING (true);
+CREATE POLICY cg_guard_key_auth ON guard_api_keys FOR SELECT TO complyguard_auth USING (true);
 CREATE POLICY cg_guard_event_select ON guard_events FOR SELECT
     USING (tenant_id=complyguard_current_tenant()
         AND current_setting('app.current_user_role',true) IN ('owner','admin','compliance_officer'));
