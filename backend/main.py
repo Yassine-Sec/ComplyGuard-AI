@@ -13,12 +13,16 @@ if os.environ.get("ENVIRONMENT", "development").lower() in {"production", "prod"
         raise RuntimeError("Configure COMPLYGUARD_SECRET_KEY as a unique random value of at least 64 characters.")
     if not public_url.startswith("https://"):
         raise RuntimeError("Configure COMPLYGUARD_PUBLIC_URL with the public HTTPS origin.")
+    for key_name in ("COMPLYGUARD_MFA_ENCRYPTION_KEY", "COMPLYGUARD_MFA_RECOVERY_KEY", "COMPLYGUARD_GUARD_FINGERPRINT_KEY"):
+        value = os.environ.get(key_name, "")
+        if len(value.encode("utf-8")) < 32 or value.lower().startswith(("replace-", "change-me", "your-")):
+            raise RuntimeError(f"Configure {key_name} as an independent random secret of at least 32 characters.")
 
 try:
     from fastapi import FastAPI, Request
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import JSONResponse, HTMLResponse
-    from app.api.v1.server import api_router, run_standalone_server
+    from app.api.v1.server import api_router, run_standalone_server, _session_response_headers, _security_response_headers
 
     app = FastAPI(
         title="ComplyGuard AI Workspace API",
@@ -36,10 +40,19 @@ try:
             "COMPLYGUARD_ALLOWED_ORIGINS",
             "http://127.0.0.1:4174,http://localhost:4174,http://127.0.0.1:4175,http://localhost:4175",
         ).split(",") if item.strip()],
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def secure_api_responses(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            content_type = response.headers.get("content-type", "application/json")
+            for name, value in _security_response_headers(content_type).items():
+                response.headers.setdefault(name, value)
+        return response
 
     @app.api_route("/api/{full_path:path}", methods=["GET", "POST", "PATCH", "OPTIONS"])
     async def proxy_router(request: Request, full_path: str):
@@ -56,9 +69,14 @@ try:
             except Exception:
                 body = {}
         status, response_data, content_type = api_router.handle_request(method, f"/api/{full_path}", body, headers)
+        response_data, cookie_headers = _session_response_headers(method, f"/api/{full_path}", headers, status, response_data)
         if content_type == "text/html":
-            return HTMLResponse(content=response_data, status_code=status)
-        return JSONResponse(content=response_data, status_code=status)
+            response = HTMLResponse(content=response_data, status_code=status)
+        else:
+            response = JSONResponse(content=response_data, status_code=status)
+        for cookie in cookie_headers:
+            response.headers.append("set-cookie", cookie)
+        return response
 
 except ImportError:
     # Fallback to zero-dependency enterprise HTTP server when running in environments without FastAPI installed

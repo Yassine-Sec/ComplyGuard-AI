@@ -131,6 +131,7 @@ def create_customer_flow(base_url: str, email: str, password: str) -> None:
         "company_name": "ComplyGuard CI Workspace",
         "email": email,
         "password": password,
+        "consent": True,
     })
     registered = json.loads(body)
     expect(status == 201 and registered.get("access_token"), "Customer registration failed")
@@ -162,6 +163,7 @@ def create_customer_flow(base_url: str, email: str, password: str) -> None:
         "company_name": "ComplyGuard CI Isolated Workspace",
         "email": isolation_email,
         "password": password,
+        "consent": True,
     })
     isolated = json.loads(body)
     expect(status == 201 and isolated.get("access_token"), "Second tenant could not be created for isolation check")

@@ -3,6 +3,8 @@
 !.env.example
 backend/data/
 backend-backups/
+# Local E2E fixture and pre-migration database snapshot.
+/.tmp-e2e-sprint1/
 *.sqlite3
 *.sqlite3-shm
 *.sqlite3-wal

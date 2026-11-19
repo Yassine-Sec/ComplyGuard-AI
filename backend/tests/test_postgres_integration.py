@@ -1,4 +1,5 @@
 import os
+import hashlib
 import sqlite3
 import sys
 import unittest
@@ -6,6 +7,7 @@ import uuid
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -31,6 +33,8 @@ class SQLiteMigrationCompatibilityTests(unittest.TestCase):
             store.add_auth_token("legacy-token", user.id, tenant.id, "verify_email", time.time() + 60)
             legacy = sqlite3.connect(source_path)
             try:
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_tokens_tenant_expiry")
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_sessions_tenant_expiry")
                 legacy.execute("ALTER TABLE auth_tokens DROP COLUMN tenant_id")
                 legacy.execute("ALTER TABLE auth_sessions DROP COLUMN tenant_id")
             finally:
@@ -72,7 +76,13 @@ class PostgresRLSTests(unittest.TestCase):
         self.store.create_workspace(self.tenant_a, self.user_a)
         self.store.create_workspace(self.tenant_b, user_b)
         self.model_a = AIModelRecord(tenant_id=self.tenant_a.id, name="Private model A")
+        # Migration 0005 enforces member role permissions inside RLS. Exercise
+        # application writes as the same owner principal the API establishes.
+        self.store.set_request_principal(self.user_a.id, UserRole.OWNER.value)
         self.store.save_model(self.model_a)
+
+    def tearDown(self):
+        self.store.clear_request_principal()
 
     def test_tenant_context_is_required_and_cannot_leak_through_pool(self):
         store = self.store
@@ -122,8 +132,82 @@ class PostgresRLSTests(unittest.TestCase):
         finally:
             store._tenant_context.tenant_id = previous
 
+    def test_evidence_and_control_status_tables_are_forced_through_tenant_rls(self):
+        artifact_id = str(uuid.uuid4())
+        self.store.save_evidence_artifact(
+            evidence_id=artifact_id, tenant_id=self.tenant_a.id, system_id=self.model_a.id,
+            control_id="CG-B01", original_filename="system.json", content_type="application/json",
+            size_bytes=2, sha256="ab" * 32, object_key=f"evidence/{self.tenant_a.id}/{artifact_id}",
+            uploaded_by=self.user_a.id, scan_status="CLEAN",
+        )
+        self.assertEqual(self.store.control_statuses(self.tenant_a.id, self.model_a.id)["CG-B01"], "IN_REVIEW")
+        self.assertEqual(self.store.control_statuses(self.tenant_b.id, self.model_a.id), {})
+        self.assertIsNone(self.store.evidence_artifact_for_tenant(self.tenant_b.id, artifact_id))
+        self.assertEqual(len(self.store.evidence_for_system(self.tenant_a.id, self.model_a.id)), 1)
+        with self.store._connect() as db:
+            self.assertEqual(db.execute("SELECT id FROM evidence_artifacts").fetchall(), [])
+            self.assertEqual(db.execute("SELECT control_id FROM system_control_status").fetchall(), [])
+
+        previous = getattr(self.store._tenant_context, "tenant_id", None)
+        self.store._tenant_context.tenant_id = self.tenant_b.id
+        try:
+            with self.assertRaises(Exception):
+                with self.store._connect() as db:
+                    db.execute(
+                        "INSERT INTO system_control_status(tenant_id,system_id,control_id,status,updated_at) VALUES(?,?,?,'APPROVED',?)",
+                        (self.tenant_a.id, self.model_a.id, "CG-B01", "2026-11-15T00:00:00+00:00"),
+                    )
+        finally:
+            self.store._tenant_context.tenant_id = previous
+
     def test_runtime_role_does_not_bypass_rls_or_own_tables(self):
         self.store._verify_runtime_role()
+
+    def test_guard_api_key_hash_is_private_and_events_stay_system_scoped(self):
+        raw_key = "cg_live_" + uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        key_id = str(uuid.uuid4())
+        self.store.set_request_principal(self.user_a.id, "owner")
+        try:
+            created = self.store.create_guard_api_key(
+                key_id=key_id, tenant_id=self.tenant_a.id, system_id=self.model_a.id,
+                key_hash=hashlib.sha256(raw_key.encode()).hexdigest(), key_prefix=raw_key[:16],
+                created_by=self.user_a.id,
+            )
+            self.assertIsNotNone(created)
+            self.assertIsNone(self.store.guard_api_key_by_hash("0" * 64))
+            self.assertEqual(self.store.guard_api_key_by_hash(hashlib.sha256(raw_key.encode()).hexdigest())["tenant_id"], self.tenant_a.id)
+            with self.store._connect() as db:
+                with self.assertRaises(Exception):
+                    db.execute("SELECT key_hash FROM guard_api_keys WHERE id=?", (key_id,))
+        finally:
+            self.store.clear_request_principal()
+
+        self.store.set_request_principal("", "guard_api_key")
+        self.store.set_guard_key_context(key_id)
+        try:
+            self.store.save_guard_event(
+                event_id=str(uuid.uuid4()), tenant_id=self.tenant_a.id, system_id=self.model_a.id,
+                key_id=key_id, decision="BLOCK", risk_level="CRITICAL",
+                findings={"response_pii_types": ["EMAIL"]}, prompt_hmac_sha256="ab" * 32,
+                response_hmac_sha256="cd" * 32, latency_ms=3,
+            )
+            with self.assertRaises(PermissionError):
+                self.store.save_guard_event(
+                    event_id=str(uuid.uuid4()), tenant_id=self.tenant_b.id, system_id=self.model_a.id,
+                    key_id=key_id, decision="ALLOW", risk_level="LOW", findings={},
+                    prompt_hmac_sha256="ef" * 32, response_hmac_sha256="12" * 32, latency_ms=3,
+                )
+        finally:
+            self.store.clear_request_principal()
+
+        self.store.set_request_principal(self.user_a.id, "owner")
+        try:
+            self.assertEqual(len(self.store.guard_events_for_system(self.tenant_a.id, self.model_a.id)), 1)
+            self.assertEqual(self.store.guard_events_for_system(self.tenant_b.id, self.model_a.id), [])
+            self.assertTrue(self.store.revoke_guard_api_key(self.tenant_a.id, key_id))
+            self.assertIsNone(self.store.guard_api_key_by_hash(hashlib.sha256(raw_key.encode()).hexdigest()))
+        finally:
+            self.store.clear_request_principal()
 
     def test_pre_auth_lookup_and_one_use_token_use_narrow_database_functions(self):
         pair = self.store.user_by_email(self.user_a.email)
@@ -210,6 +294,7 @@ class SQLiteToPostgresMigrationTests(unittest.TestCase):
         from app.db.migrate_postgres import apply_migrations
         from app.db.migrate_sqlite_to_postgres import migrate
         from app.db.store import SQLiteStore
+        from app.services.evidence_storage import EvidenceStorage
         from app.domain.models import AIModelRecord, ComplianceReport, PlanTier, RiskTier, Tenant, User, UserRole
 
         database_name = f"cg_migration_{uuid.uuid4().hex[:14]}"
@@ -218,14 +303,27 @@ class SQLiteToPostgresMigrationTests(unittest.TestCase):
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name)))
         target_url = make_conninfo(**{**admin_args, "dbname": database_name})
         source_path = str(Path(tempfile.gettempdir()) / f"{database_name}.sqlite3")
+        evidence_root = str(Path(tempfile.gettempdir()) / f"{database_name}-evidence")
         try:
             apply_migrations(target_url)
             source = SQLiteStore(source_path)
-            tenant = Tenant(id=f"tenant-{database_name}", name="Migration fixture", slug=database_name, plan_tier=PlanTier.STARTER, subscription_status="active")
-            user = User(id=f"user-{database_name}", email=f"{database_name}@example.test", full_name="Migration fixture", password_hash="test-hash", role=UserRole.OWNER, tenant_id=tenant.id, is_verified=True)
+            tenant = Tenant(id=f"tenant-{uuid.uuid4().hex}", name="Migration fixture", slug=database_name, plan_tier=PlanTier.STARTER, subscription_status="active")
+            user = User(id=f"user-{uuid.uuid4().hex}", email=f"{database_name}@example.test", full_name="Migration fixture", password_hash="test-hash", role=UserRole.OWNER, tenant_id=tenant.id, is_verified=True)
             source.create_workspace(tenant, user)
             model = AIModelRecord(id=f"model-{database_name}", tenant_id=tenant.id, name="Fixture model")
             source.save_model(model)
+            source.ensure_control_status(tenant.id, model.id, ["CG-B01"])
+            raw_evidence = b'{"migration":"verified"}'
+            evidence_id = str(uuid.uuid4())
+            evidence_digest = hashlib.sha256(raw_evidence).hexdigest()
+            with patch.dict(os.environ, {"COMPLYGUARD_EVIDENCE_S3_BUCKET": "", "ENVIRONMENT": "development"}):
+                evidence_storage = EvidenceStorage(evidence_root)
+                evidence_key = evidence_storage.put(tenant.id, evidence_id, raw_evidence, evidence_digest)
+            source.save_evidence_artifact(
+                evidence_id=evidence_id, tenant_id=tenant.id, system_id=model.id, control_id="CG-B01",
+                original_filename="system-record.json", content_type="application/json", size_bytes=len(raw_evidence),
+                sha256=evidence_digest, object_key=evidence_key, uploaded_by=user.id, scan_status="CLEAN",
+            )
             source.save_assessment(f"assessment-{database_name}", tenant.id, model.id, {"status": "review"})
             source.save_report(ComplianceReport(
                 id=f"report-{database_name}", report_number=f"CG-{database_name}", tenant_id=tenant.id,
@@ -245,13 +343,19 @@ class SQLiteToPostgresMigrationTests(unittest.TestCase):
             # Emulate an older SQLite file whose auth records predate explicit
             # tenant_id columns; the copy tool must derive scope without writes.
             with sqlite3.connect(source_path) as legacy:
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_tokens_tenant_expiry")
+                legacy.execute("DROP INDEX IF EXISTS idx_auth_sessions_tenant_expiry")
                 legacy.execute("ALTER TABLE auth_tokens DROP COLUMN tenant_id")
                 legacy.execute("ALTER TABLE auth_sessions DROP COLUMN tenant_id")
 
-            copied = migrate(source_path, target_url)
+            with patch.dict(os.environ, {"COMPLYGUARD_EVIDENCE_LOCAL_PATH": evidence_root, "COMPLYGUARD_EVIDENCE_S3_BUCKET": "", "ENVIRONMENT": "development"}):
+                copied = migrate(source_path, target_url, evidence_source_root=evidence_root)
             self.assertEqual(copied["tenants"]["rows"], 1)
             self.assertEqual(copied["users"]["rows"], 1)
             self.assertEqual(copied["audit_logs"]["rows"], 1)
+            self.assertEqual(copied["evidence_artifacts"]["rows"], 1)
+            self.assertEqual(copied["system_control_status"]["rows"], 1)
+            self.assertEqual(copied["system_control_evidence"]["rows"], 1)
             with sqlite3.connect(f"file:{Path(source_path).as_posix()}?mode=ro", uri=True) as original:
                 self.assertEqual(original.execute("SELECT count(*) FROM tenants").fetchone()[0], 1)
             with self.assertRaisesRegex(RuntimeError, "is not empty"):
@@ -260,6 +364,8 @@ class SQLiteToPostgresMigrationTests(unittest.TestCase):
             with psycopg.connect(TEST_ADMIN_URL, autocommit=True) as admin:
                 admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database_name)))
             Path(source_path).unlink(missing_ok=True)
+            import shutil
+            shutil.rmtree(evidence_root, ignore_errors=True)
 
 
 if __name__ == "__main__":

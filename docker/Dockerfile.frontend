@@ -7,6 +7,9 @@ RUN rm -rf /usr/share/nginx/html/* && mkdir -p /usr/share/nginx/html/site /usr/s
 # Public marketing page and customer workspace
 COPY website/index.html /usr/share/nginx/html/site/index.html
 COPY website/site.js /usr/share/nginx/html/site/site.js
+COPY website/demo.html /usr/share/nginx/html/site/demo.html
+COPY website/demo.css /usr/share/nginx/html/site/demo.css
+COPY website/demo.js /usr/share/nginx/html/site/demo.js
 COPY website/privacy.html /usr/share/nginx/html/site/privacy.html
 COPY website/terms.html /usr/share/nginx/html/site/terms.html
 COPY frontend/ /usr/share/nginx/html/workspace/

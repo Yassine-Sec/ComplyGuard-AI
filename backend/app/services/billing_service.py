@@ -1,5 +1,6 @@
 """Subscription checkout configuration and public plan catalogue."""
 import os
+from urllib.parse import urlsplit
 from typing import Any, Dict, List
 from ..domain.models import PlanTier
 
@@ -36,18 +37,25 @@ class BillingService:
 
     @classmethod
     def checkout_ready(cls, plan_tier: str, billing_period: str) -> bool:
-        return bool(os.environ.get("STRIPE_SECRET_KEY") and cls.price_id(plan_tier, billing_period))
+        public_url = os.environ.get("COMPLYGUARD_PUBLIC_URL", "").strip().rstrip("/")
+        is_production = os.environ.get("ENVIRONMENT", "development").lower() in {"prod", "production"}
+        stripe_secret = os.environ.get("STRIPE_SECRET_KEY", "").strip()
+        parsed_url = urlsplit(public_url)
+        secure_origin_ready = bool(parsed_url.netloc) and not parsed_url.username and not parsed_url.password
+        secure_origin_ready = secure_origin_ready and (parsed_url.scheme.lower() == "https" if is_production else parsed_url.scheme.lower() in {"http", "https"})
+        live_mode_ready = not is_production or stripe_secret.startswith("sk_live_")
+        webhook_ready = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip().startswith("whsec_")
+        return bool(stripe_secret and live_mode_ready and webhook_ready and cls.price_id(plan_tier, billing_period) and secure_origin_ready)
 
     @classmethod
     def public_catalog(cls) -> List[Dict[str, Any]]:
-        stripe_configured = bool(os.environ.get("STRIPE_SECRET_KEY"))
         plans = []
         for definition in cls.DEFINITIONS:
             plan = dict(definition)
             plan["billing_options"] = {
                 period: {
-                    "available": bool(stripe_configured and cls.price_id(plan["id"], period)),
-                    "display": "Configured in Stripe" if stripe_configured and cls.price_id(plan["id"], period) else "Pricing not configured",
+                    "available": cls.checkout_ready(plan["id"], period),
+                    "display": "Ready for secure checkout" if cls.checkout_ready(plan["id"], period) else "Checkout not configured",
                 }
                 for period in ("monthly", "annual")
             }

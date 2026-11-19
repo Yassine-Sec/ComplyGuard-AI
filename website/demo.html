@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <meta name="theme-color" content="#f2f0e9" />
+  <meta name="description" content="Explore a fictional, interactive ComplyGuard AI governance workspace." />
+  <title>Interactive workspace sample · ComplyGuard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/demo.css" />
+</head>
+<body>
+  <header class="demo-header">
+    <a class="demo-brand" href="/" aria-label="ComplyGuard home"><span class="demo-mark" aria-hidden="true">C</span><span>ComplyGuard <i>AI</i></span></a>
+    <div class="demo-header-note"><span class="demo-live-dot" aria-hidden="true"></span>Interactive product sample</div>
+    <a class="demo-header-action" href="/workspace/">Open workspace <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="demo-shell">
+    <div class="sample-disclaimer" role="note"><span>Sample data</span><p>Northstar Applied Systems is fictional. All records on this page are illustrative and stay in your browser.</p><a href="/workspace/">Use the workspace ↗</a></div>
+
+    <div class="demo-layout">
+      <aside class="demo-sidebar" aria-label="Sample workspace navigation">
+        <div class="org-switcher"><span class="org-monogram">N</span><span><small>DEMO ORGANIZATION</small><strong>Northstar Applied</strong></span><b aria-hidden="true">⌄</b></div>
+        <nav class="demo-nav" aria-label="Sample sections">
+          <span class="demo-nav-label">GOVERNANCE</span>
+          <button type="button" class="is-current" data-demo-view="overview"><span aria-hidden="true">▦</span> Overview <small>01</small></button>
+          <button type="button" data-demo-view="inventory"><span aria-hidden="true">◫</span> AI inventory <small>04</small></button>
+          <button type="button" data-demo-view="evidence"><span aria-hidden="true">⊞</span> Evidence <small>17</small></button>
+          <button type="button" data-demo-view="audit"><span aria-hidden="true">≋</span> Review</button>
+        </nav>
+        <div class="sidebar-bottom"><span class="sidebar-shield" aria-hidden="true">✓</span><p>Private by workspace<br /><small>Illustrative sample environment</small></p></div>
+      </aside>
+
+      <section class="demo-content" aria-live="polite">
+        <div class="demo-topline"><div><span class="eyebrow">GOVERNANCE WORKSPACE / SAMPLE</span><p>Monday, 16 November 2026 <span aria-hidden="true">·</span> Review cycle 04</p></div><div class="demo-user"><span class="demo-user-avatar">AM</span><span><strong>Alex Morgan</strong><small>Compliance lead · fictional</small></span></div></div>
+
+        <div class="demo-view" data-demo-panel="overview">
+          <div class="system-heading"><div><span class="eyebrow">SYSTEM FILE / CG-017</span><h1>Candidate review assistant</h1><p>Northstar Applied Systems <span>·</span> People Operations <span>·</span> Updated 14 Nov</p></div><span class="risk-chip"><i></i> Elevated review scope</span></div>
+
+          <section class="coverage-card" aria-labelledby="coverage-title">
+            <div class="coverage-copy"><span class="eyebrow">EVIDENCE / REVIEW CYCLE 04</span><h2 id="coverage-title">A clear view of what is attached.</h2><p>Evidence coverage tracks linked material for this sample system. It does not measure compliance or determine legal status.</p></div>
+            <div class="coverage-number"><strong id="coverage-number">85%</strong><span>evidence coverage</span><small><b id="coverage-count">17</b> of <b id="coverage-total">20</b> evidence requests linked</small></div>
+            <div class="coverage-track" role="progressbar" aria-label="Sample evidence coverage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="85"><span id="coverage-bar"></span></div>
+          </section>
+
+          <div class="summary-grid">
+            <article><span>REVIEW ITEMS</span><strong>20</strong><small>7 source-linked prompts</small></article>
+            <article><span>NEEDS EVIDENCE</span><strong>03</strong><small>Assigned to two owners</small></article>
+            <article><span>NEXT REVIEW</span><strong>28 Nov</strong><small>Scheduled sample date</small></article>
+          </div>
+
+          <section class="evidence-section" aria-labelledby="evidence-title">
+            <div class="section-heading"><div><span class="eyebrow">REVIEW FILE / 20 ITEMS</span><h2 id="evidence-title">Evidence requests</h2></div><button type="button" class="quiet-action" data-demo-view-link="evidence">Open evidence list <span aria-hidden="true">↗</span></button></div>
+            <div class="table-tools"><div class="filter-tabs" role="group" aria-label="Filter evidence requests"><button type="button" class="is-active" data-filter="all">All items <span>20</span></button><button type="button" data-filter="missing">Needs evidence <span>3</span></button></div><label class="search-field"><span aria-hidden="true">⌕</span><input id="evidence-search" type="search" placeholder="Find a request" aria-label="Find an evidence request" /></label></div>
+            <div class="request-list" id="request-list"></div>
+            <p class="list-empty" id="list-empty" hidden>No evidence requests match this search.</p>
+          </section>
+          <p class="demo-limit">EU AI Act references are selected prompts linked to official sources. Scope and obligations require qualified human review. This sample is not legal advice, a certification or a compliance conclusion.</p>
+        </div>
+
+        <div class="demo-view" data-demo-panel="inventory" hidden>
+          <div class="page-heading"><span class="eyebrow">GOVERNANCE / REGISTER</span><h1>AI system inventory</h1><p>A fictional team keeps the systems, owners, intended use and review paths together.</p></div>
+          <div class="inventory-list" id="inventory-list"></div>
+          <p class="demo-limit">Illustrative inventory details only. Risk categories are review signals, not legal determinations.</p>
+        </div>
+
+        <div class="demo-view" data-demo-panel="evidence" hidden>
+          <div class="page-heading"><span class="eyebrow">GOVERNANCE / EVIDENCE</span><h1>Evidence register</h1><p>Files are shown with a system, review prompt and owner so the trail stays readable.</p></div>
+          <div class="evidence-ledger" id="evidence-ledger"></div>
+          <p class="demo-limit">These are sample filenames and metadata. No documents are stored or uploaded by this page.</p>
+        </div>
+
+        <div class="demo-view" data-demo-panel="audit" hidden>
+          <div class="page-heading"><span class="eyebrow">GOVERNANCE / REVIEW TRAIL</span><h1>Recorded activity</h1><p>Sample events make ownership and timing visible at a glance.</p></div>
+          <div class="activity-list">
+            <article><time>14 NOV · 16:42 UTC</time><span class="activity-mark">↗</span><div><strong>Evidence attached</strong><p>Model documentation · Candidate review assistant</p><small>Alex Morgan · fictional user</small></div><code>sha256 · 6c4d…1f28</code></article>
+            <article><time>13 NOV · 10:15 UTC</time><span class="activity-mark">◷</span><div><strong>Review requested</strong><p>Human oversight record · Article 14 prompt</p><small>Jordan Lee · fictional reviewer</small></div><code>cycle · 04</code></article>
+            <article><time>12 NOV · 09:03 UTC</time><span class="activity-mark">↻</span><div><strong>System record updated</strong><p>Owner and deployment context</p><small>Alex Morgan · fictional user</small></div><code>record · CG-017</code></article>
+          </div>
+          <p class="demo-limit">Activity shown here is fictional. Hashes and event details are not connected to a live audit log.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="/demo.js" defer></script>
+</body>
+</html>

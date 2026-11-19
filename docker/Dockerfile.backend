@@ -6,8 +6,8 @@ RUN groupadd -g 1001 complyguard && \
     useradd -u 1001 -g complyguard -s /usr/sbin/nologin -m complyguard && \
     mkdir -p /app/data /app/backups && chown -R complyguard:complyguard /app
 
-COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+COPY backend/requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock
 COPY --chown=complyguard:complyguard backend/ /app/
 
 USER complyguard

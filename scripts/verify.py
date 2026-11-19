@@ -37,7 +37,7 @@ def main() -> None:
     node = shutil.which("node")
     if not node:
         raise SystemExit("Node.js is required to syntax-check the browser client")
-    for script in ("frontend/app.js", "frontend/tailwind.config.js", "website/site.js"):
+    for script in ("frontend/app.js", "frontend/tailwind.config.js", "website/site.js", "website/demo.js"):
         run([node, "--check", script])
 
     if test_database and test_admin and test_backup:

@@ -29,6 +29,7 @@ def create_account(router: ComplyGuardAPIRouter, *, email: str, name: str, compa
         "company_name": company,
         "email": email,
         "password": PASSWORD,
+        "consent": True,
     }, {})
     result = require(status, 201, result, "register a fixture account")
     return f"Bearer {result['access_token']}"
