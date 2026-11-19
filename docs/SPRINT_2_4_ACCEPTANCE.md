@@ -1,6 +1,6 @@
 # Sprint 2–4 implementation and acceptance record
 
-**Release boundary:** the feature branch `codex/sprints-2-4-governance` passed PostgreSQL 16, RLS, Docker Compose, Nginx, customer-flow, and backup/restore CI on 18 Nov 2026 ([push run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44322879738), [PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679)). This verifies the automated CI fixture, not a live production deployment or independent security/legal review.
+**Release boundary:** the feature branch `codex/sprints-2-4-governance` passed PostgreSQL 16, RLS, Docker Compose, Nginx, customer-flow, and backup/restore CI on 18 Nov 2026 ([push run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351931938), [PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351946675)). This verifies the automated CI fixture, not a live production deployment or independent security/legal review.
 
 ## Sprint 2 — Organization access and review controls
 

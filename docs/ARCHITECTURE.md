@@ -1,6 +1,6 @@
 # ComplyGuard AI — Current Implementation Architecture
 
-**Status:** pre-revenue MVP. PostgreSQL 16, migrations `0001`–`0007`, tenant RLS, Docker/Compose, Nginx, API customer flow, and emulator-based backup/restore passed the current branch's GitHub Actions runs on 18 Nov 2026 ([push](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44322879738), [PR](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679)). No public production deployment or independent assurance is included. This is not a certification or legal assessment.
+**Status:** pre-revenue MVP. PostgreSQL 16, migrations `0001`–`0007`, tenant RLS, Docker/Compose, Nginx, API customer flow, and emulator-based backup/restore passed the current branch's GitHub Actions runs on 18 Nov 2026 ([push](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351931938), [PR](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351946675)). No public production deployment or independent assurance is included. This is not a certification or legal assessment.
 
 ## Runtime and persistence
 
@@ -44,7 +44,7 @@ Nginx adds CSP, clickjacking, MIME-sniffing, referrer, and permissions headers. 
 
 ## Deployment and current validation
 
-Earlier runs documented the baseline Docker/Nginx and PostgreSQL work. Current branch evidence is the [push acceptance run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44322879738) and the [PR acceptance run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679). Both applied migrations `0001`–`0007`, ran PostgreSQL RLS and SQLite migration checks, and passed the Compose/Nginx customer and backup/restore smoke. Local `scripts/verify.py` passes 87 tests with nine PostgreSQL/admin-database skips on this Windows host. All CI data is synthetic and the S3 service is Moto; these results are not a public deployment or independent review.
+Earlier runs documented the baseline Docker/Nginx and PostgreSQL work. Current branch evidence is the [push acceptance run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351931938) and the [PR acceptance run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351946675). Both applied migrations `0001`–`0007`, ran PostgreSQL RLS and SQLite migration checks, and passed the Compose/Nginx customer and backup/restore smoke. Local `scripts/verify.py` passes 87 tests with nine PostgreSQL/admin-database skips on this Windows host. All CI data is synthetic and the S3 service is Moto; these results are not a public deployment or independent review.
 
 ## External assurance and ownership gaps
 

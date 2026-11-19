@@ -67,7 +67,7 @@ Evidence objects use opaque tenant-scoped keys, never public ACLs, and include s
 
 ## Team, review and runtime guard routes (current feature branch)
 
-The following paths are implemented in `codex/sprints-2-4-governance`; migrations `0005`–`0007` and the associated RLS/API paths passed PostgreSQL 16 and Compose CI ([PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44324081679)). Treat this as a tested MVP API, not an independently security-reviewed production service.
+The following paths are implemented in `codex/sprints-2-4-governance`; migrations `0005`–`0007` and the associated RLS/API paths passed PostgreSQL 16 and Compose CI ([PR run](https://github.com/Yassine-Sec/ComplyGuard-AI/actions/runs/44351946675)). Treat this as a tested MVP API, not an independently security-reviewed production service.
 
 | Method and path | Auth | Purpose |
 |---|---|---|
